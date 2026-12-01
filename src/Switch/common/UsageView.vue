@@ -10,10 +10,10 @@ import UsagePage from "../shared/UsagePage.vue";
 const { t } = useI18n();
 
 const fetcher = (force) =>
-  window.services.collectCommonUsageAsync().then(() => window.services.readCommonUsage());
+  window.services.collectCommonUsageAsync(force).then(() => window.services.readCommonUsageAsync());
 
-// 快速路径：纯读 DB 合并（不触发任何采集）
-const quickFetcher = () => window.services.readCommonUsage();
+// 快速路径：纯读 DB 合并（不触发任何采集），合并动作也在后台线程执行
+const quickFetcher = () => window.services.readCommonUsageAsync();
 </script>
 
 <template>

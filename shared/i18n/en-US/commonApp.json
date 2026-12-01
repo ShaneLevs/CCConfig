@@ -285,7 +285,7 @@
       "privacyOpen": "Privacy",
       "privacyTitle": "Subscription usage and privacy",
       "privacyIntro": "When subscription usage is enabled, the plugin will:",
-      "privacyScope": "Read the local cookie databases of browsers (Chromium-based apps such as Chrome, Edge, Brave, ego lite and Quark, plus Firefox and Safari). On macOS it decrypts the corresponding \"Safe Storage\" key through the system Keychain.",
+      "privacyScope": "Read the local cookie databases of browsers (Chromium-based apps such as Chrome, Edge, Brave, ego lite and Quark, plus Firefox and Safari). On macOS it decrypts the corresponding \"Safe Storage\" key through the system Keychain. Only the host and cookie names declared by the subscription adapter are queried, and only the matching session cookie is decrypted; no other cookies are read.",
       "privacyDestination": "Cookies are stored locally with AES-256-CBC encryption and sent only to the official domain of the subscription service (currently open-design.ai / amr-api.open-design.ai). They are never uploaded to CCConfig servers or shared with any model provider.",
       "privacyDisable": "You can disable this feature at any time under Settings → General → Subscription usage; once disabled, browser cookies are no longer read.",
       "privacyAccept": "Agree and enable",

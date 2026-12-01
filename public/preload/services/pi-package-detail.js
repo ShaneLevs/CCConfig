@@ -4,7 +4,14 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { t } = require("./i18n");
 
-const { PI_NPM_DIR, readJson, readPiSettings, writePiSettings } = require("./pi-common");
+const {
+  readJson,
+  readPiSettings,
+  writePiSettings,
+  validatePiSource,
+  piPackageDir,
+} = require("./pi-common");
+const { assertPathInside } = require("./path-guard");
 const { isDirEntry, isFileEntry } = require("./fs-utils");
 
 // 已安装扩展清单：读 settings.packages，结合包目录磁盘内容（package.json /
@@ -18,15 +25,13 @@ const getPiExtensions = () => {
       const src =
         typeof entry === "string" ? entry : (entry && entry.source) || "";
       if (!src) return null;
-      const pkgDir = path.join(
-        PI_NPM_DIR(),
-        ...src.replace("npm:", "").split("/"),
-      );
-      const name = src.replace("npm:", "");
+      // 非 npm 来源（git: / URL）没有本地 node_modules 目录；不要拿 source 拼路径。
+      const pkgDir = piPackageDir(src);
+      const name = src.replace(/^npm:/, "");
       let version = "",
         description = "";
       try {
-        const pkg = readJson(path.join(pkgDir, "package.json"));
+        const pkg = pkgDir ? readJson(path.join(pkgDir, "package.json")) : null;
         if (pkg) {
           version = pkg.version || "";
           description = pkg.description || "";
@@ -52,16 +57,17 @@ const getPiExtensions = () => {
       if (rawExtPaths.length) {
         resources.extensions = rawExtPaths;
       } else {
-        const declared = readJson(path.join(pkgDir, "package.json"))?.pi
-          ?.extensions;
+        const declared = pkgDir
+          ? readJson(path.join(pkgDir, "package.json"))?.pi?.extensions
+          : null;
         if (Array.isArray(declared) && declared.length) {
           resources.extensions = declared
             .map((e) => String(e).replace(/^\.?\//, ""))
             .filter(Boolean);
         } else {
           for (const sub of ["pi", "extensions"]) {
-            const extDir = path.join(pkgDir, sub);
-            if (!fs.existsSync(extDir)) continue;
+            const extDir = pkgDir ? path.join(pkgDir, sub) : "";
+            if (!extDir || !fs.existsSync(extDir)) continue;
             try {
               resources.extensions = fs
                 .readdirSync(extDir)
@@ -79,15 +85,15 @@ const getPiExtensions = () => {
         }
       }
 
-      const claudePlugin = readJson(
-        path.join(pkgDir, ".claude-plugin", "plugin.json"),
-      );
+      const claudePlugin = pkgDir
+        ? readJson(path.join(pkgDir, ".claude-plugin", "plugin.json"))
+        : null;
       if (claudePlugin?.mcpServers) {
         resources.mcpServers = Object.keys(claudePlugin.mcpServers);
       }
 
-      const skillsDir = path.join(pkgDir, "skills");
-      if (fs.existsSync(skillsDir)) {
+      const skillsDir = pkgDir ? path.join(pkgDir, "skills") : "";
+      if (skillsDir && fs.existsSync(skillsDir)) {
         try {
           resources.skills = fs
             .readdirSync(skillsDir, { withFileTypes: true })
@@ -290,14 +296,15 @@ const collectPiPackageResources = (pkgDir, type) => {
 // 已安装包的本地详情：元数据 + pi manifest + 逐资源启停状态
 const getPiExtensionDetail = (source) => {
   try {
+    const safeSource = validatePiSource(source);
     const settings = readPiSettings();
     const entry = (Array.isArray(settings.packages) ? settings.packages : []).find(
-      (e) => (typeof e === "string" ? e : (e && e.source) || "") === source,
+      (e) => (typeof e === "string" ? e : (e && e.source) || "") === safeSource,
     );
-    if (!entry) return { success: false, message: t("serviceAgent.piPackage.packageEntryNotFound", { source }) };
-    const name = String(source).replace(/^npm:/, "");
-    const pkgDir = path.join(PI_NPM_DIR(), ...String(source).replace("npm:", "").split("/"));
-    const exists = fs.existsSync(pkgDir);
+    if (!entry) return { success: false, message: t("serviceAgent.piPackage.packageEntryNotFound", { source: safeSource }) };
+    const name = safeSource.replace(/^npm:/, "");
+    const pkgDir = piPackageDir(safeSource);
+    const exists = !!pkgDir && fs.existsSync(pkgDir);
     const pkg = exists ? readJson(path.join(pkgDir, "package.json")) : null;
     const author =
       typeof pkg?.author === "string"
@@ -330,7 +337,7 @@ const getPiExtensionDetail = (source) => {
     return {
       success: true,
       data: {
-        source,
+        source: safeSource,
         name,
         dir: exists ? pkgDir : "",
         version: pkg?.version || "",
@@ -355,17 +362,23 @@ const getPiExtensionDetail = (source) => {
 // 禁用：无过滤 → ["-x"]；否则移除 x 的启用/包含项后追加 -x（[] 保持整包禁用不变）
 const setPiPackageResourceEnabled = (source, type, relPath, enabled) => {
   try {
+    const safeSource = validatePiSource(source);
     if (!PI_RES_TYPES.includes(type)) {
       return { success: false, message: t("serviceAgent.piPackage.unsupportedResourceType", { type }) };
     }
     const rel = toPosixPath(relPath).replace(/^\.\//, "");
     if (!rel) return { success: false, message: t("serviceAgent.piPackage.resourcePathEmpty") };
+    if (rel.split("/").some((seg) => !seg || seg === "." || seg === "..")) {
+      return { success: false, message: t("serviceAgent.piPackage.resourcePathEmpty") };
+    }
+    const pkgDir = piPackageDir(safeSource);
+    if (pkgDir) assertPathInside(pkgDir, path.join(pkgDir, ...rel.split("/")));
     const settings = readPiSettings();
     const packages = Array.isArray(settings.packages) ? [...settings.packages] : [];
     const idx = packages.findIndex(
-      (e) => (typeof e === "string" ? e : (e && e.source) || "") === source,
+      (e) => (typeof e === "string" ? e : (e && e.source) || "") === safeSource,
     );
-    if (idx === -1) return { success: false, message: t("serviceAgent.piPackage.packageEntryNotFound", { source }) };
+    if (idx === -1) return { success: false, message: t("serviceAgent.piPackage.packageEntryNotFound", { source: safeSource }) };
     const entry = packages[idx];
     const obj = typeof entry === "string" ? { source: entry } : { ...entry };
     const current = Array.isArray(obj[type]) ? obj[type].map(String) : undefined;

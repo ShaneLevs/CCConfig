@@ -88,6 +88,7 @@
       "sourceRequired": "仓库来源不能为空",
       "sourceTooLong": "仓库来源过长",
       "sourceInvalidChars": "仓库来源包含无效字符 '{char}'",
+      "sourceInvalid": "仓库来源不合法，仅支持 owner/repo、Git 仓库地址或已存在的本地目录",
       "addMarketplaceFailed": "添加仓库失败",
       "removeMarketplaceFailed": "移除仓库失败",
       "updateMarketplaceFailed": "更新仓库失败",
@@ -103,7 +104,8 @@
       "modelNotFound": "模型 {id} 不存在"
     },
     "pi": {
-      "missingPackageName": "缺少包名"
+      "missingPackageName": "缺少包名",
+      "invalidSource": "扩展来源不合法，仅支持 npm 包名、npm:/git: 前缀或 https/http/ssh/git 仓库地址"
     },
     "dispatch": {
       "claudeProtocolUnsupported": "供应商「{name}」协议为 {api}，仅 Anthropic Messages 协议供应商可下发 Claude Code",

@@ -83,7 +83,7 @@ $env:CCCONFIG_NODE = (Get-Command node).Source
 
 ## 使用方式
 
-uTools 中输入关键词唤起对应应用：`CCConfig` / `通用配置`（指向通用配置）、`Claude Code配置`、`OpenCode配置`、`Pi Agents配置`、`omp配置`、`Reasonix配置`、`Codex配置`、`Kimi Code配置`、`MiniMax Code配置`、`dsh配置`。粘贴 SkillHub / 魔搭链接、skills.sh 详情页链接或 `npx skills add` 命令进入 Skill 安装；`pi install <包名>` 进入 Pi Extension 安装。
+uTools 中输入关键词唤起对应应用：`CCConfig` / `通用配置`（指向通用配置）、`Claude Code配置`、`OpenCode配置`、`Pi Agents配置`、`omp配置`、`Reasonix配置`、`Codex配置`、`Kimi Code配置`、`MiniMax Code配置`、`Qoder配置`、`ZCode配置`、`Hermes配置`、`dsh配置`、`Grok Build配置`、`Cline配置`、`Command Code配置`。粘贴 SkillHub / 魔搭链接、skills.sh 详情页链接或 `npx skills add` 命令进入 Skill 安装；`pi install <包名>` 进入 Pi Extension 安装。
 
 独立桌面应用没有搜索框：启动后进入「通用配置」，通过左侧栏切换应用。
 
@@ -107,6 +107,7 @@ npm run bump -- X.Y.Z   # 同步 5 处版本号，勿手改单个文件
 npm run version:check
 npm run i18n:check
 npm run routes:check
+npm run services:check
 npm test
 npm run build
 # 提交本次发布改动并推送 main，然后：
@@ -122,7 +123,7 @@ gh release create vX.Y.Z --generate-notes
 
 ## 技术栈
 
-渲染层 Vue 3 + Vite + TDesign Vue Next；文案用 vue-i18n 与共享的 `shared/i18n` JSON（Vue / preload / Rust 三端共用）。文件读写与网络请求全部在打包后的 preload 里，经 uTools API 或 Tauri v2 Node sidecar 暴露。配置解析用 json5 / js-yaml / smol-toml；MCP 工具发现用 `@modelcontextprotocol/sdk`；背景特效用 ogl。
+渲染层 Vue 3 + Vite + TDesign Vue Next；文案用 vue-i18n 与共享的 `shared/i18n` JSON（Vue / preload / Rust 三端共用）。文件读写与网络请求全部在源码模块形态的 preload 里，经 uTools API 或 Tauri v2 Node sidecar 暴露；只有面板 bridge 由 esbuild 打包。配置解析用 json5 / js-yaml / smol-toml；MCP 工具发现用 `@modelcontextprotocol/sdk`；背景特效用 ogl。
 
 ## License
 

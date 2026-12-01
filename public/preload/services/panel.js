@@ -1,8 +1,9 @@
 // uTools 快捷面板：由主界面 preload 创建独立 BrowserWindow，并通过 IPC 把白名单服务调用
 // 转发给它。自定义窗口自己的 preload 只做桥接，不重复装载 services.js，避免共享 DB / 网关
 // 生命周期被第二个进程接管。
-const zhCN = require('../../../shared/i18n/zh-CN/native.json')
-const enUS = require('../../../shared/i18n/en-US/native.json')
+const i18n = require('./i18n')
+const zhCN = i18n.readMessages('zh-CN', 'native')
+const enUS = i18n.readMessages('en-US', 'native')
 const db = require('./db')
 
 const PANEL_WIDTH = 400

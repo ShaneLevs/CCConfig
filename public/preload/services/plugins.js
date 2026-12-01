@@ -1,6 +1,6 @@
 const fs = require('node:fs')
 const path = require('node:path')
-const { execSync } = require('node:child_process')
+const { execFileSync } = require('node:child_process')
 
 const { t } = require('./i18n')
 const { isDirEntry, isFileEntry } = require('./fs-utils')
@@ -100,19 +100,47 @@ const validateScope = (scope) => {
   return { valid: true }
 }
 
+const SOURCE_REPO_URL_RE =
+  /^(?:(?:https?|ssh|git):\/\/|git\+https:\/\/|git\+ssh:\/\/)[A-Za-z0-9._~@-]+(?::\d+)?(?:\/[A-Za-z0-9._~@%+-]+)*\/?$/i
+const SOURCE_SCP_GIT_RE = /^git@[A-Za-z0-9.-]+:[A-Za-z0-9._~/-]+$/
+const SOURCE_GITHUB_SHORT_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/
+const SOURCE_META_RE = /[\s;&|`$(){}<>"'\\]/
+
 const validateMarketplaceSource = (source) => {
-  if (!source || source.length === 0) return { valid: false, error: t('service.plugin.sourceRequired') }
-  if (source.length > 1024) return { valid: false, error: t('service.plugin.sourceTooLong') }
-  const dangerous = [';', '|', '&', '`', '$', '(', ')', '{', '}', '<', '>', '\n', '\r']
-  for (const c of dangerous) {
-    if (source.includes(c)) {
-      return {
-        valid: false,
-        error: t('service.plugin.sourceInvalidChars', { char: c }),
-      }
+  if (typeof source !== 'string' || source.length === 0) {
+    return { valid: false, error: t('service.plugin.sourceRequired') }
+  }
+  if (source.length > 1024) {
+    return { valid: false, error: t('service.plugin.sourceTooLong') }
+  }
+  if (source !== source.trim()) {
+    return { valid: false, error: t('service.plugin.sourceInvalid') }
+  }
+  if (SOURCE_META_RE.test(source)) {
+    const char = source.match(SOURCE_META_RE)[0]
+    return {
+      valid: false,
+      error: t('service.plugin.sourceInvalidChars', { char }),
     }
   }
-  return { valid: true }
+  if (
+    SOURCE_GITHUB_SHORT_RE.test(source) &&
+    !source.split('/').some((segment) => segment === '.' || segment === '..')
+  ) {
+    return { valid: true }
+  }
+  if (SOURCE_REPO_URL_RE.test(source) || SOURCE_SCP_GIT_RE.test(source)) {
+    return { valid: true }
+  }
+  // 本地 marketplace 目录也走参数数组，允许已存在的绝对路径。
+  if (path.isAbsolute(source)) {
+    try {
+      if (fs.statSync(source).isDirectory()) return { valid: true }
+    } catch {
+      /* fallthrough */
+    }
+  }
+  return { valid: false, error: t('service.plugin.sourceInvalid') }
 }
 
 // ==================== CLI 执行引擎 ====================
@@ -126,36 +154,85 @@ const resolveClaudePath = () => {
     '/usr/local/bin/claude',
     '/usr/bin/claude',
   ]
+  if (process.platform === 'win32') {
+    const appData = process.env.APPDATA || path.join(HOME(), 'AppData', 'Roaming')
+    candidates.unshift(
+      path.join(appData, 'npm', 'claude.exe'),
+      path.join(appData, 'npm', 'claude.cmd'),
+    )
+  }
   for (const p of candidates) {
     try {
       if (fs.existsSync(p)) return p
     } catch { /* ignore */ }
   }
-  // 尝试从 PATH 中查找
+  // 尝试从 PATH 中查找（execFile 不经过 shell）
   try {
-    const which = execSync('which claude', { encoding: 'utf-8', timeout: 5000 }).trim()
+    const which = process.platform === 'win32'
+      ? execFileSync('where', ['claude'], {
+          encoding: 'utf-8',
+          timeout: 5000,
+          windowsHide: true,
+        }).trim().split(/\r?\n/)[0]
+      : execFileSync('which', ['claude'], {
+          encoding: 'utf-8',
+          timeout: 5000,
+        }).trim()
     if (which) return which
   } catch { /* ignore */ }
   return 'claude' // fallback
 }
 
+// npm 生成的 .cmd/.ps1 交给 execFile 会 EINVAL；优先还原成 node + cli.js。
+const resolveClaudeInvocation = () => {
+  const bin = resolveClaudePath()
+  if (process.platform === 'win32' && /\.(cmd|bat|ps1)$/i.test(bin)) {
+    const basedir = path.dirname(bin)
+    const cliPath = path.join(
+      basedir,
+      'node_modules',
+      '@anthropic-ai',
+      'claude-code',
+      'cli.js',
+    )
+    if (fs.existsSync(cliPath)) {
+      const localNode = path.join(basedir, 'node.exe')
+      return {
+        command: fs.existsSync(localNode)
+          ? localNode
+          : process.versions.electron
+            ? 'node'
+            : process.execPath,
+        prefix: [cliPath],
+      }
+    }
+  }
+  return { command: bin, prefix: [] }
+}
+
 const runPluginCommand = (args, cwd) => {
-  const argsStr = args.join(' ')
-  const claudeBin = resolveClaudePath()
-  const fullCmd = `"${claudeBin}" plugin ${argsStr}`
+  const safeArgs = (Array.isArray(args) ? args : []).map((arg) => String(arg))
+  const invocation = resolveClaudeInvocation()
+  const logLine = [invocation.command, ...invocation.prefix, 'plugin', ...safeArgs].join(' ')
 
   // 构建环境变量：移除 CLAUDECODE 避免嵌套问题
   const env = { ...process.env }
   delete env.CLAUDECODE
 
-  const options = { encoding: 'utf-8', timeout: PLUGIN_CMD_TIMEOUT, env }
+  const options = {
+    encoding: 'utf-8',
+    timeout: PLUGIN_CMD_TIMEOUT,
+    env,
+    windowsHide: true,
+    maxBuffer: 10 * 1024 * 1024,
+  }
   if (cwd && fs.existsSync(cwd)) {
     options.cwd = cwd
   }
 
-  console.log(`[plugins] 执行: ${fullCmd}`)
+  console.log(`[plugins] 执行: ${logLine}`)
   try {
-    const stdout = execSync(fullCmd, options)
+    const stdout = execFileSync(invocation.command, [...invocation.prefix, 'plugin', ...safeArgs], options)
     return { success: true, stdout: stdout.trim(), stderr: '' }
   } catch (error) {
     const stderr = error.stderr || error.message || ''
@@ -332,6 +409,24 @@ const listInstalledPlugins = () => {
 
 // ==================== 插件生命周期操作 ====================
 
+// cwd 只作为子进程工作目录使用，但同样来自渲染层：必须是已存在的绝对目录，
+// 拒绝相对路径、根目录和空字节，避免把 CLI 的 project/local scope 指向意外位置。
+const normalizePluginCwd = (cwd) => {
+  if (cwd === undefined || cwd === null || cwd === '') return ''
+  if (typeof cwd !== 'string' || cwd.length > 4096 || cwd !== cwd.trim() || cwd.includes('\0')) {
+    return null
+  }
+  if (!path.isAbsolute(cwd)) return null
+  const resolved = path.resolve(cwd)
+  if (path.dirname(resolved) === resolved) return null
+  try {
+    if (!fs.statSync(resolved).isDirectory()) return null
+  } catch {
+    return null
+  }
+  return resolved
+}
+
 const pluginLifecycleOp = (verb, name, scope, cwd) => {
   try {
     const nameValidation = validatePluginName(name)
@@ -340,15 +435,16 @@ const pluginLifecycleOp = (verb, name, scope, cwd) => {
     const scopeValidation = validateScope(scope)
     if (!scopeValidation.valid) return { success: false, message: scopeValidation.error }
 
-    // project/local scope 需要 cwd
-    if ((scope === 'project' || scope === 'local') && (!cwd || !fs.existsSync(cwd))) {
+    // project/local scope 需要有效 cwd
+    const resolvedCwd = normalizePluginCwd(cwd)
+    if ((scope === 'project' || scope === 'local') && !resolvedCwd) {
       return {
         success: false,
         message: t('service.plugin.scopeRequiresCwd', { scope }),
       }
     }
 
-    const result = runPluginCommand([verb, name, '--scope', scope], scope === 'project' || scope === 'local' ? cwd : undefined)
+    const result = runPluginCommand([verb, name, '--scope', scope], scope === 'project' || scope === 'local' ? resolvedCwd : undefined)
     return { success: result.success, message: result.success ? result.stdout : result.stderr }
   } catch (error) {
     return {

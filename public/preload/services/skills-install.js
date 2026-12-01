@@ -150,13 +150,20 @@ function _tempInstallDir() {
 }
 
 function _extractZip(zipPath, extractDir) {
-  const { execSync } = require("node:child_process");
+  const { execFileSync } = require("node:child_process");
+  const psQuote = (value) => String(value).replace(/'/g, "''");
   if (window.utools.isMacOS() || window.utools.isLinux()) {
-    execSync(`unzip -o "${zipPath}" -d "${extractDir}"`, { stdio: "pipe" });
+    execFileSync("unzip", ["-o", zipPath, "-d", extractDir], { stdio: "pipe" });
   } else if (window.utools.isWindows()) {
-    execSync(
-      `powershell -Command "Expand-Archive -Path '${zipPath}' -DestinationPath '${extractDir}' -Force"`,
-      { stdio: "pipe" },
+    execFileSync(
+      "powershell",
+      [
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        `Expand-Archive -LiteralPath '${psQuote(zipPath)}' -DestinationPath '${psQuote(extractDir)}' -Force`,
+      ],
+      { stdio: "pipe", windowsHide: true },
     );
   }
 }

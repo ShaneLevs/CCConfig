@@ -17,10 +17,10 @@ src-tauri/    # 仅桌面版：Tauri v2 外壳（Rust）
 docs/         # 架构文档
 ```
 
-- **`src/`** — 渲染层。`main.js`/`App.vue` 入口；`i18n/` 语言解析与 vue-i18n 实例，`composables/useAppearance.js` 解析外观（跟随系统/浅色/深色），`composables/useLocale.js` 管理语言；`Switch/<app>/` 每个应用（claude / opencode / pi / omp / reasonix / codex / kimi / minimax / qoder / zcode / hermes / dsh / grok / common 通用配置）一个子目录，内含 ConfigView / McpView / SkillView / PluginView / UsageView 五个视图（部分应用只有其中几个）与同名 `styles/`；`components/` 跨应用共享组件（MCP/Skill 卡片弹窗、外观设置等）；`composables/` 共享逻辑（应用上下文、配置切换/导入导出、Skill 安装等）。
-- **`shared/i18n/`** — 中英文案单一事实来源（按域拆 JSON）。Vue 通过 `src/i18n/index.js` 的 `import.meta.glob` 合并；preload 通过 `services/i18n.js` 用 CJS require（esbuild 内联）；Rust 通过 `src-tauri/src/i18n.rs` 的 `include_str!` 读 `native.json`。
-- **`public/preload/`** — Node 敏感操作全部在这里：`services.js` 组装暴露为 `window.services`，具体实现在 `services/` 下按应用/职责分模块（config / common / mcp / opencode / pi / omp / reasonix / codex / kimi / minimax / qoder / zcode / hermes / dsh / grok / plugins / dispatch / autoroute / subscriptions / browser-cookies / sqlite-query / commands / usage / crypto / db-migrate / legacy / i18n），构建时由 esbuild 打进 `dist/preload/services.js`；preload 依赖清单在 `public/preload/package.json`。
-- **`desktop/`** — 仅桌面版。`sidecar/server.js` 把打包后的 preload 以回环 HTTP 服务暴露；`sidecar/utools-shim.js` 在 Node 里实现最小 uTools API 面；`bridge/window-shim.js` 构建时注入渲染层，提供 `window.utools` / `window.services`；`guide.html` 是启动失败引导页（提示没找到 Node，或 sidecar 起不来——原因由 Rust 注入 `window.__CC_GUIDE__` / `window.__CC_FAIL__`）。
+- **`src/`** — 渲染层。`main.js`/`App.vue` 入口；`i18n/` 语言解析与 vue-i18n 实例，`composables/useAppearance.js` 解析外观（跟随系统/浅色/深色），`composables/useLocale.js` 管理语言；`Switch/<app>/` 每个应用（claude / opencode / pi / omp / reasonix / codex / kimi / minimax / qoder / zcode / hermes / dsh / grok / cline / commandcode / common 通用配置）一个子目录，内含 ConfigView / McpView / SkillView / PluginView / UsageView / TasteView 视图（按应用能力取舍，TasteView 目前仅 Command Code 使用）与同名 `styles/`；`components/` 跨应用共享组件（MCP/Skill 卡片弹窗、外观设置等）；`composables/` 共享逻辑（应用上下文、配置切换/导入导出、Skill 安装等）。
+- **`shared/i18n/`** — 中英文案单一事实来源（按域拆 JSON）。Vue 通过 `src/i18n/index.js` 的 `import.meta.glob` 合并；preload 通过 `services/i18n.js` 按 `__dirname` 读取随包 `shared/i18n`（开发时回退仓库 `shared/`）；Rust 通过 `src-tauri/src/i18n.rs` 的 `include_str!` 读 `native.json`。
+- **`public/preload/`** — Node 敏感操作全部在这里：`services.js` 组装暴露为 `window.services`，具体实现在 `services/` 下按应用/职责分模块，包括各 Agent、config / common / mcp / skills / plugins / dispatch / autoroute / subscriptions / browser-cookies / sqlite-query / commands / usage / crypto / db / portable-docs / utools-sync / legacy / i18n 等。`api-manifest.js` 是 `window.services` 的静态允许清单，`renderer-db.js` 按业务文档 ID 白名单收窄 `window.ccconfigDb`。preload 以源码模块发布：`services.js` 是入口，`services/`（含 `usage-worker.js`）、随包 `node_modules/` 与 `shared/i18n/` 一起复制到 `dist/preload/`；只有 `panel-bridge.js` 由 esbuild 独立打包。preload 依赖清单在 `public/preload/package.json`。
+- **`desktop/`** — 仅桌面版。`sidecar/server.js` 把源码模块形态的 preload 以回环 HTTP 服务暴露；`sidecar/utools-shim.js` 在 Node 里实现最小 uTools API 面；`bridge/window-shim.js` 构建时注入渲染层，提供 `window.utools` / `window.services`；`guide.html` 是启动失败引导页（提示没找到 Node，或 sidecar 起不来——原因由 Rust 注入 `window.__CC_GUIDE__` / `window.__CC_FAIL__`）。
 - **`src-tauri/`** — 仅桌面版的 Rust 外壳：Node 运行时探测、sidecar 生命周期、托盘、窗口主题；`i18n.rs` 负责托盘/引导页文案，语言偏好通过 sidecar RPC 先取 nativeId 再读 `ccconfig_locale_<nativeId>`（旧共享档作回退）。
 
 ### 命名迁移（ccswitch → ccconfig）
@@ -658,6 +658,7 @@ Cookie 来源（public/preload/services/browser-cookies.js）—— 浏览器清
              不能拿 Chrome 的密钥解 Edge 的库
   Firefox → profiles.ini 指向的 moz_cookies（明文；手选目录时直接找 cookies.sqlite）
   Safari  → ~/Library/Cookies/Cookies.binarycookies 或 ~/Library/Containers/com.apple.Safari/.../Cookies.binarycookies
+  findCookies 要求 hosts 与 names 都非空：空 hosts 不会退化成遍历全部 Cookie；每个名称只解密命中的第一条。
   查询（sqlite-query.js）：先把库文件 copyFileSync 到临时目录再查（浏览器持锁），
       node:sqlite 优先（Node ≥22.5），否则回退子进程 node --experimental-sqlite
   expires_utc 是 WebKit 时间（~1.34e16，超 JS 安全整数）→ SQL 里必须 CAST(expires_utc AS TEXT)

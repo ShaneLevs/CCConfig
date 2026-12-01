@@ -95,11 +95,12 @@ ok(dbFiles().length >= beforeFiles, '共享库文档文件已落盘')
 eq(hostCalls.put, hostPutsBefore, '机器档写入不回写 uTools 宿主 DB')
 eq(hostCalls.remove, 0, '运行期不删 uTools 宿主 DB')
 
-// 可移植文档（通用供应商）写入应镜像到 uTools DB，供 uTools 云同步
-const providersDoc = window.ccconfigDb.get('ccconfig_common_providers')
+// 可移植文档（通用供应商）写入应镜像到 uTools DB，供 uTools 云同步。
+// 渲染层只能通过 window.services 访问这类业务文档；测试直接走本地库验证镜像链路。
+const providersDoc = localDb.db.get('ccconfig_common_providers')
 ok(!!providersDoc?._rev, '通用供应商文档已从宿主导入')
 const putsBeforePortable = hostCalls.put
-window.ccconfigDb.put({
+localDb.db.put({
   ...providersDoc,
   data: { providers: [...providersDoc.data.providers, { name: 'P2', apiKey: '', baseUrl: '', api: 'openai-completions', models: [] }] },
   updatedAt: Date.now(),

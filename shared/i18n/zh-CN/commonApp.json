@@ -285,7 +285,7 @@
       "privacyOpen": "隐私说明",
       "privacyTitle": "订阅用量与隐私",
       "privacyIntro": "启用订阅用量后，插件会：",
-      "privacyScope": "读取本机浏览器（Chrome、Edge、Brave、ego lite、Quark 等 Chromium 系应用，以及 Firefox、Safari）的 Cookie 数据库；macOS 上通过系统 Keychain 解密对应浏览器的 Safe Storage 密钥。",
+      "privacyScope": "读取本机浏览器（Chrome、Edge、Brave、ego lite、Quark 等 Chromium 系应用，以及 Firefox、Safari）的 Cookie 数据库；macOS 上通过系统 Keychain 解密对应浏览器的 Safe Storage 密钥。只会按订阅站点声明的主机与 Cookie 名称查询，并且只解密命中的那一条会话 Cookie，不读取其他 Cookie。",
       "privacyDestination": "Cookie 仅保存在本机（AES-256-CBC 加密），只发送到对应订阅服务的官方域名（当前为 open-design.ai / amr-api.open-design.ai），不会上传到 CCConfig 服务器，也不会提供给任何模型供应商。",
       "privacyDisable": "你可以随时在「设置 → 通用 → 订阅用量」关闭此功能；关闭后不再读取浏览器 Cookie。",
       "privacyAccept": "同意并启用",

@@ -83,7 +83,7 @@ $env:CCCONFIG_NODE = (Get-Command node).Source
 
 ## Usage
 
-In uTools, type a keyword to open the matching app — `CCConfig` / `通用配置`, `Claude Code配置`, `OpenCode配置`, `Pi Agents配置`, `omp配置`, `Reasonix配置`, `Codex配置`, `Kimi Code配置`, `MiniMax Code配置`, `dsh配置`. Pasting a SkillHub / ModelScope link, a skills.sh skill page URL or an `npx skills add` command opens Skill install; `pi install <package>` opens Pi extension install.
+In uTools, type a keyword to open the matching app — `CCConfig` / `通用配置`, `Claude Code配置`, `OpenCode配置`, `Pi Agents配置`, `omp配置`, `Reasonix配置`, `Codex配置`, `Kimi Code配置`, `MiniMax Code配置`, `Qoder配置`, `ZCode配置`, `Hermes配置`, `dsh配置`, `Grok Build配置`, `Cline配置`, `Command Code配置`. Pasting a SkillHub / ModelScope link, a skills.sh skill page URL or an `npx skills add` command opens Skill install; `pi install <package>` opens Pi extension install.
 
 The desktop app has no search box: it opens on Common Config and you switch apps from the left rail.
 
@@ -107,6 +107,7 @@ npm run bump -- X.Y.Z   # updates all 5 version files; do not edit them by hand
 npm run version:check
 npm run i18n:check
 npm run routes:check
+npm run services:check
 npm test
 npm run build
 # commit the release changes, push main, then:
@@ -122,7 +123,7 @@ gh release create vX.Y.Z --generate-notes
 
 ## Tech Stack
 
-Vue 3 + Vite + TDesign Vue Next on the renderer; UI copy via vue-i18n with a shared `shared/i18n` JSON catalog used by Vue, preload, and Rust. A bundled esbuild preload handles all filesystem/network work, served through the uTools API or a Tauri v2 Node sidecar. Config parsing via json5, js-yaml and smol-toml; MCP tool discovery via `@modelcontextprotocol/sdk`; background effects via ogl.
+Vue 3 + Vite + TDesign Vue Next on the renderer; UI copy via vue-i18n with a shared `shared/i18n` JSON catalog used by Vue, preload, and Rust. A source-module preload handles all filesystem/network work, served through the uTools API or a Tauri v2 Node sidecar; only the panel bridge is bundled with esbuild. Config parsing via json5, js-yaml and smol-toml; MCP tool discovery via `@modelcontextprotocol/sdk`; background effects via ogl.
 
 ## License
 

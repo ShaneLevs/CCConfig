@@ -17,8 +17,9 @@ try {
 const _getShellEnv = () => {
   try {
     const shell = process.env.SHELL || '/bin/zsh'
-    const result = require('node:child_process').execSync(
-      `${shell} -l -c 'env'`,
+    const result = require('node:child_process').execFileSync(
+      shell,
+      ['-l', '-c', 'env'],
       { encoding: 'utf-8', timeout: 5000, stdio: ['pipe', 'pipe', 'pipe'] }
     )
     const env = { ...process.env }

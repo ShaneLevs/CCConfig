@@ -5,13 +5,17 @@ try {
   const localDb = require("./services/local-db");
   localDb.getNativeId(); // 触发目录创建并验证可写
   globalThis.__CCCONFIG_USE_LOCAL_DB__ = true;
-  if (typeof window !== "undefined") window.ccconfigDb = localDb.db;
+  if (typeof window !== "undefined") {
+    window.ccconfigDb = require("./services/renderer-db").createRendererDb(localDb.db);
+  }
   // uTools 旧宿主 DB → 共享库（桌面 sidecar 会按 __CCCONFIG_DESKTOP__ 跳过）
   var utoolsImportResult = require("./services/db-import").importUtoolsData();
 } catch (error) {
   console.error("[local-db] 初始化失败，回退到 uTools DB:", error);
   globalThis.__CCCONFIG_USE_LOCAL_DB__ = false;
-  if (typeof window !== "undefined" && window.utools) window.ccconfigDb = window.utools.db;
+  if (typeof window !== "undefined" && window.utools) {
+    window.ccconfigDb = require("./services/renderer-db").createRendererDb(window.utools.db);
+  }
 }
 
 const db = require("./services/db");
@@ -305,8 +309,9 @@ window.services = {
     return collected
   },
   // 「通用」统计页异步版：采集在后台线程串行执行，完成后纯读 DB 合并；
-  // 任一 agent 采集失败不中断整体，只警告
-  async collectCommonUsageAsync() {
+  // 任一 agent 采集失败不中断整体，只警告。force 只在用户点刷新时传 true，
+  // 自动进入页面走缓存（Claude 的 signature 命中就不再全量解析 JSONL）。
+  async collectCommonUsageAsync(force = false) {
     const collected = {}
     const tryCollect = async (key, fn) => {
       try {
@@ -318,7 +323,7 @@ window.services = {
       }
     }
     await Promise.all([
-      tryCollect('claude', () => usageAsync.readClaudeUsageAsync(true)),
+      tryCollect('claude', () => usageAsync.readClaudeUsageAsync(!!force)),
       tryCollect('opencode', () => usageAsync.readOpencodeUsageAsync()),
       tryCollect('pi', () => usageAsync.readPiUsageAsync()),
       tryCollect('codex', () => usageAsync.readCodexUsageAsync()),
@@ -335,6 +340,8 @@ window.services = {
     return collected
   },
   readCommonUsage: usage.readAllAgentUsage,
+  // 统计页快速路径异步版：合并历史档在 worker 里做，页面首屏不被大对象构建阻塞
+  readCommonUsageAsync: usageAsync.readCommonUsageAsync,
   // 桌面版托盘弹窗：最近 N 天按模型 / Agent 拆好的柱状图数据
   readCommonUsageForTray: usage.readCommonUsageForTray,
   // 各 agent 统计页的快速路径：纯读落库历史重建统计（不解析源文件），无历史返回 null

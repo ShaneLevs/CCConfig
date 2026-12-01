@@ -1,15 +1,35 @@
 // preload / desktop sidecar 的最小 i18n：与渲染进程共用 shared/i18n/<locale>/service.json。
-// JSON 由 esbuild 内联进 services.js，桌面 sidecar 不需要额外复制资源。
+// JSON 随 preload 包放在 shared/i18n，源码运行时从磁盘读取。
 // 语言权威值是渲染进程（通过 services.setLocale 推送）：桌面 sidecar 从 Dock 启动时
 // Node 的 Intl 语言可能与 WKWebView 不一致，这里只负责首帧的合理猜测。
+const fs = require('node:fs')
+const path = require('node:path')
 const db = require('./db')
+
+// 源码直接运行时从仓库 shared/ 读；dist / sidecar 打包时把 shared/i18n 复制到
+// preload 同级目录，按 __dirname 回退，避免依赖仓库根路径。
+const readMessages = (locale, name) => {
+  const candidates = [
+    path.join(__dirname, "../../../shared/i18n", locale, `${name}.json`),
+    path.join(__dirname, "../shared/i18n", locale, `${name}.json`),
+  ]
+  for (const file of candidates) {
+    try {
+      return JSON.parse(fs.readFileSync(file, "utf-8"));
+    } catch {
+      /* try next */
+    }
+  }
+  return {};
+};
+
 const zhCN = {
-  ...require("../../../shared/i18n/zh-CN/service.json"),
-  ...require("../../../shared/i18n/zh-CN/serviceAgent.json"),
+  ...readMessages("zh-CN", "service"),
+  ...readMessages("zh-CN", "serviceAgent"),
 };
 const enUS = {
-  ...require("../../../shared/i18n/en-US/service.json"),
-  ...require("../../../shared/i18n/en-US/serviceAgent.json"),
+  ...readMessages("en-US", "service"),
+  ...readMessages("en-US", "serviceAgent"),
 };
 
 const MESSAGES = { "zh-CN": zhCN, "en-US": enUS };
@@ -92,4 +112,4 @@ function setLocale(value) {
   return locale;
 }
 
-module.exports = { t, getLocale, setLocale, normalizeLocale };
+module.exports = { t, getLocale, setLocale, normalizeLocale, readMessages };

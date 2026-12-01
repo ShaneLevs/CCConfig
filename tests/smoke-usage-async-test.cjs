@@ -22,6 +22,7 @@ fs.writeFileSync(path.join(projDir, 'conv.jsonl'), line + '\n')
 
 // 主线程最小 uTools 环境（db 内存 Map 模拟，便于验证写队列重放）
 const savedDocs = new Map()
+let allDocsCalls = 0
 global.window = {
   utools: {
     getPath: () => tmp,
@@ -31,7 +32,7 @@ global.window = {
       get: (id) => savedDocs.get(id) || null,
       put: (doc) => { savedDocs.set(doc._id, { ...doc }); return { ok: true } },
       remove: () => ({ ok: true }),
-      allDocs: () => Array.from(savedDocs.values()),
+      allDocs: () => { allDocsCalls++; return Array.from(savedDocs.values()) },
     },
   },
 }
@@ -72,6 +73,12 @@ const ok = (cond, name) => {
   const stats3 = await usageAsync.readZcodeUsageAsync()
   const day3 = stats3.contributions.find(d => d.date === '2026-01-06')
   ok(day3 && day3.tokens === 1530, `ZCode worker 历史回放 tokens=1530（got=${day3 && day3.tokens}）`)
+
+  // ==================== 通用统计：common runner 一次合并全部 agent 历史档 ====================
+  const common = await usageAsync.readCommonUsageAsync()
+  ok(common.contributions.find((d) => d.date === '2026-01-05')?.tokens === 1070, 'common worker 合并 DSH 历史档')
+  ok(common.contributions.find((d) => d.date === '2026-01-06')?.tokens === 1530, 'common worker 合并 ZCode 历史档')
+  ok(allDocsCalls === 0, `统计任务不再全库 allDocs（allDocsCalls=${allDocsCalls}）`)
 
   // ==================== Claude：真实 JSONL 解析 + 落库写队列重放 ====================
   const stats4 = await usageAsync.readClaudeUsageAsync()

@@ -441,7 +441,7 @@ const readChromium = (source, wanted) => {
   if (!root || !exists(root)) return []
   const dbs = chromiumCookieDbs(root)
   if (!dbs.length) return []
-  const names = [...wanted.names]
+  const names = [...new Set(wanted.names)]
   if (!names.length) return []
   const nameList = names.map((n) => `'${n.replace(/'/g, "''")}'`).join(',')
 
@@ -484,6 +484,8 @@ const readChromium = (source, wanted) => {
     }
     if (!value) continue
     out.push({ browser: source.name, host, name: row.name, value })
+    // 适配器声明的 Cookie 都命中后立即停止：只解密实际要用的那一条。
+    if (wanted.names.every((name) => out.some((c) => c.name === name))) break
   }
   return out
 }
@@ -718,7 +720,10 @@ const findCookies = ({ hosts = [], names = [], customDirs = [] } = {}) => {
   const scanned = []
   keychainBlocked = ''
   const wanted = { hosts, names }
-  if (!names.length) return { cookies, appBound, supported, scanned, keychainBlocked }
+  // 必须同时声明目标 Cookie 名称和主机：空列表不能退化成遍历/解密全部 Cookie。
+  if (!names.length || !hosts.length) {
+    return { cookies, appBound, supported, scanned, keychainBlocked }
+  }
   const missing = () => names.filter((n) => !cookies.some((c) => c.name === n))
   // 命中即止；另外钥匙串授权被拒/超时后立刻收手 —— 否则每个候选应用都各自等一次超时，界面会长时间无响应
   const stop = () => !missing().length || !!keychainBlocked

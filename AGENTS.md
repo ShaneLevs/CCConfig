@@ -13,6 +13,7 @@ npm test               # tests/ 全部冒烟测试
 npm run version:check
 npm run i18n:check
 npm run routes:check
+npm run services:check
 npm run bump -- 1.0.2  # 同步 5 处版本号，勿手改单个文件
 ```
 
@@ -24,9 +25,9 @@ npm run bump -- 1.0.2  # 同步 5 处版本号，勿手改单个文件
 
 ## 核心结构
 
-- **Fat Preload**：文件、网络、子进程都在 `public/preload/services/`；`services.js` 初始化共享 DB（`local-db.js`）并装配 `window.services` / `window.ccconfigDb`，公开 API 面保持稳定。Vite 的 `bundlePreloadPlugin` 用 esbuild 打成 CJS/node18 的 `dist/preload/services.js`；`usage-worker.js` 必须独立打包。
+- **Fat Preload**：文件、网络、子进程都在 `public/preload/services/`；`services.js` 初始化共享 DB（`local-db.js`）并装配 `window.services` / `window.ccconfigDb`，公开 API 面保持稳定。preload 以源码模块发布：`public/preload/services.js` 直接作为入口，`services/`（含 `usage-worker.js`）、`node_modules` 与 `shared/i18n` 随包复制到 `dist/preload/`；只有 `panel-bridge.js` 由 esbuild 独立打包。`window.ccconfigDb` 经 `renderer-db.js` 按业务文档 ID 白名单收窄，不直接暴露本地库实例。
 - **App Context**：`useAppContext` 使用模块级 ref，不用 provide/inject 共享页面状态。
-- **视图**：`src/Switch/<app>/ConfigView|McpView|SkillView|PluginView|UsageView.vue` + 同名 `styles/`。共享组件放 `src/components/`，共享逻辑放 `src/composables/`，单应用子组件放 `src/Switch/<app>/components/`。Agent 名称、图标、默认顺序只维护在 `composables/agentMeta.js`，该文件必须纯数据、无副作用。
+- **视图**：`src/Switch/<app>/ConfigView|McpView|SkillView|PluginView|UsageView|TasteView.vue` + 同名 `styles/`（按应用能力取舍，TasteView 目前仅 Command Code 使用）。共享组件放 `src/components/`，共享逻辑放 `src/composables/`，单应用子组件放 `src/Switch/<app>/components/`。Agent 名称、图标、默认顺序只维护在 `composables/agentMeta.js`，该文件必须纯数据、无副作用。
 - **自动刷新**：`index.vue` 调 `providePageContext(activeTab)`；`v-show` 页面用 `usePageRefresh(app, tab, refresh)`，首屏也用同一 refresh。刷新按钮绑定 `loading || autoRefreshing`，自动刷新至少显示 400ms。`ConfigView` 通常因 `v-if` 重建，用 `onMounted(refreshNow)`。
 - **共享 DB**：uTools 与桌面版共用 `~/.ccconfig/db`（`public/preload/services/local-db.js`，一文档一 JSON，写穿、无进程内缓存）。uTools 首次装载把宿主 DB 导入本地库（`db-import.js`，宿主旧库保留）：统计档按天合并（同 agent 同一天取较大 tokens），其余按 `updatedAt`；导入标记带逻辑版本，升级后会自动重跑一次合并；其他设备同步进宿主 DB 的机器档会被 `shouldImport()` 过滤掉。渲染层通过 `window.ccconfigDb` 访问，preload services 通过 `services/db.js`。设备 ID 统一用桌面算法（`ccconfig_runtime_id`），两端一致。API Key 用 AES-256-CBC 加密。机器隔离文档统一带 `_<nativeId>`，包括自动网关、Env 额外字段、通用 MCP 本地状态、统计缓存、Agent 显隐、外观、语言等；旧共享档只作迁移种子。切换 Claude 配置 = 写 managed env + 清非 managed + 合并 extra fields，激活 ID 在 `ccconfig_active_config_id`。
 - **跨设备同步**：本地库不参与 uTools 云同步，可移植文档（`portable-docs.js`：通用供应商/模型、通用 MCP、env 字段候选、分组顺序、`ccconfig_config_*`）由 `utools-sync.js` 双写回 `utools.db`，并靠 uTools「数据同步」在设备间流转。写入即时镜像；装载/进入时做 host ↔ local ↔ `ccconfig_utools_sync_state` 快照的三向合并。`replicateStateFromCloud()` 为 `1` 时只拉不推并轮询，拉完重跑一次旧库导入再完整合并。桌面端无 `utools.db`，`start()` 返回 `false`。新增可移植文档必须登记到 `portable-docs.js`，机器档不要登记。
@@ -55,7 +56,7 @@ npm run bump -- 1.0.2  # 同步 5 处版本号，勿手改单个文件
 
 ## 构建
 
-`build` / `build:app` 前置 `version:check`、`i18n:check`、`routes:check`。`public/preload` 有独立 `package.json`，新增 preload 依赖只改这里并更新其 lock，不要并入根依赖。构建后会清理 `dist/preload/node_modules` 与 `.DS_Store`。`@modelcontextprotocol/sdk` 在 `mcp.js` 中懒加载并降级。Base path 为 `./`。
+`build` / `build:app` 前置 `version:check`、`i18n:check`、`routes:check`、`services:check`。`public/preload` 有独立 `package.json`，新增 preload 依赖只改这里并更新其 lock，不要并入根依赖。构建后保留 `dist/preload/node_modules`（仅清理 `.map`、`.bin` 与 `.DS_Store`）。`@modelcontextprotocol/sdk` 在 `mcp.js` 中懒加载并降级。Base path 为 `./`。
 
 ## 双发行
 
@@ -81,7 +82,7 @@ npm run bump -- 1.0.2  # 同步 5 处版本号，勿手改单个文件
 - 前端错误转发到 `~/.ccconfig/logs/sidecar.log`，排查先看这里。
 - 主窗口透明 + vibrancy，`html/body` 不得注入不透明底色，否则背景特效被盖住。macOS 是 overlay 标题栏；新增顶部固定元素必须吃 `--cc-desktop-titlebar`，顶部交互元素必须验证不会吞掉拖动/点击。
 - 托盘是自定义 WebView，不是 NSMenu。左键切换、右键打开主窗口；页面根节点保持透明。托盘通过 sidecar RPC 取缓存与刷新数据，Rust 只注入端口、token、语言，展开时刷新语言。失焦 350ms 内识别为收起；动作走 `tray_popup_*` 命令，不新增 `utools.xxx`。
-- sidecar 资源目录中的 `server.js`、`services.js`、`usage-worker.js`、`utools-shim.js`、`local-db.js`、`legacy.js`、`package.json` 必须同级。
+- sidecar 资源目录中的 `server.js`、`services.js`、`utools-shim.js`、`local-db.js`、`legacy.js`、`package.json` 必须同级；`services/`（含 `usage-worker.js`）、`node_modules/` 与 `shared/i18n/` 也要随 `services.js` 一起复制。
 
 ### Windows
 
@@ -97,6 +98,7 @@ npm run bump -- 1.0.2  # 同步 5 处版本号，勿手改单个文件
 npm run version:check
 npm run i18n:check
 npm run routes:check
+npm run services:check
 npm test
 npm run build
 ```

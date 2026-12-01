@@ -50,7 +50,7 @@ const handleAdd = async () => {
   installing.value = true;
   try {
     let raw = name.replace(/^pi\s+(install\s+)?/i, '').trim()
-    const source = raw.startsWith('npm:') || raw.startsWith('git:') || raw.startsWith('http') || raw.startsWith('ssh') || raw.startsWith('./')
+    const source = raw.startsWith('npm:') || raw.startsWith('git:') || raw.startsWith('http') || raw.startsWith('ssh')
       ? raw
       : `npm:${raw}`;
     const result = await window.services.installPiExtension(source);

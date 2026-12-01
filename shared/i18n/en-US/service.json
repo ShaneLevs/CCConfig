@@ -88,6 +88,7 @@
       "sourceRequired": "Repository source is required",
       "sourceTooLong": "Repository source is too long",
       "sourceInvalidChars": "Repository source contains invalid character '{char}'",
+      "sourceInvalid": "Invalid repository source. Use owner/repo, a Git repository URL, or an existing local directory.",
       "addMarketplaceFailed": "Failed to add marketplace",
       "removeMarketplaceFailed": "Failed to remove marketplace",
       "updateMarketplaceFailed": "Failed to update marketplace",
@@ -103,7 +104,8 @@
       "modelNotFound": "Model {id} not found"
     },
     "pi": {
-      "missingPackageName": "Package name is required"
+      "missingPackageName": "Package name is required",
+      "invalidSource": "Invalid extension source. Use an npm package name, an npm:/git: prefix, or an https/http/ssh/git repository URL."
     },
     "dispatch": {
       "claudeProtocolUnsupported": "Provider \"{name}\" uses the {api} protocol; only Anthropic Messages providers can be dispatched to Claude Code",

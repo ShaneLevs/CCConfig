@@ -499,7 +499,7 @@ const readOpencodeUsageFromDbNative = (dbPath, DatabaseSync) => {
 
 const readOpencodeUsageFromDbViaChildProcess = (dbPath) => {
   const usage = require('./usage')
-  const { execSync } = require('node:child_process')
+  const { execFileSync } = require('node:child_process')
   const fs = require('node:fs')
   const os = require('os')
   const tmpScript = path.join(os.tmpdir(), 'oc_usage_reader.js')
@@ -557,7 +557,7 @@ const readOpencodeUsageFromDbViaChildProcess = (dbPath) => {
   `
   fs.writeFileSync(tmpScript, script)
   try {
-    const stdout = execSync(`node --experimental-sqlite "${tmpScript}"`, {
+    const stdout = execFileSync('node', ['--experimental-sqlite', tmpScript], {
       encoding: 'utf-8',
       timeout: 15_000,
       env: { ...process.env, NODE_OPTIONS: '--experimental-sqlite' },

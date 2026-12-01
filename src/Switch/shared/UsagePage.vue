@@ -3,7 +3,7 @@
 // - 热力图：固定展示最近 N 周（铺满整行，GitHub 风格）
 // - Token 柱状图：按时间堆叠，可切换「模型 / Agent」两个维度（仅通用统计页传入 chart 配置）
 // - 模型使用分布：进度条相对最大值（最多的模型整条满，其余按比例）
-import { ref, computed, onMounted } from "vue";
+import { ref, shallowRef, computed, onMounted } from "vue";
 import { useI18n } from "vue-i18n";
 import { Card, Statistic, Empty, Button, DateRangePicker, Space, Tooltip, RadioGroup, RadioButton } from "tdesign-vue-next";
 import {
@@ -27,7 +27,7 @@ const props = defineProps({
   tip: { type: String, default: "" },
   // 数据加载函数：(force) => { summary, modelStats, contributions }（同步或 Promise 均可）
   fetcher: { type: Function, required: true },
-  // 快速加载函数（可选）：进页面时同步返回落库/缓存历史（不解析源文件），
+  // 快速加载函数（可选）：返回落库/缓存历史（不解析源文件），同步值或 Promise 均可；
   // 返回 null 表示无快速数据。重统计（异步后台线程）完成后覆盖展示。
   quickFetcher: { type: Function, default: null },
   // 模型分布卡片右上角补充说明（如 Claude 的会话数口径说明）
@@ -51,7 +51,8 @@ const chartDimensions = [
   { value: "agent", labelKey: "usage.chartByAgent" },
 ];
 
-const usageData = ref({
+// 统计对象可能很大（365 天 × 每天全部模型）；整体替换即可，不需要 Vue 深度代理每个嵌套模型。
+const usageData = shallowRef({
   summary: { totalTokens: 0, inputTokens: 0, outputTokens: 0 },
   modelStats: [],
   contributions: [],
@@ -169,35 +170,61 @@ const applyResult = (r) => {
   };
 };
 
-// 进页面时同步读 DB 历史立即展示（quickFetcher），随后 fetcher 在后台线程重统计，
-// 完成后自动覆盖展示；重统计期间只有右上角刷新按钮处于加载态，页面本身始终可交互。
+// 等浏览器完成一次绘制：统计页首次挂载要创建 365 格热力图 + 图表，
+// 同步读库/起任务会和挂载挤在同一帧，数据量大时直接卡死。
+const waitForPaint = () =>
+  new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      resolve();
+    };
+    if (typeof requestAnimationFrame === "function") {
+      requestAnimationFrame(() => setTimeout(finish, 0));
+      // 页面隐藏 / 窗口最小化时 rAF 可能不触发，避免刷新链永远停在第一步
+      setTimeout(finish, 100);
+    } else {
+      setTimeout(finish, 0);
+    }
+  });
+
+// 先让页面骨架/加载态完成首屏，再依次读快速历史和启动重统计。
+// quickFetcher 可能是 worker 异步结果；每一步之间都让出一帧，避免同步前缀阻塞首屏。
 let loadSeq = 0;
 
-const loadData = (forceRefresh = false) => {
+const loadData = async (forceRefresh = false) => {
   const seq = ++loadSeq;
-  // 快速路径：先展示落库/缓存的历史数据，页面立即可交互
+  loading.value = true;
+  await waitForPaint();
+  if (seq !== loadSeq) return;
+
+  // 快速路径：展示落库/缓存的历史数据，页面立即可交互
   if (props.quickFetcher) {
     try {
-      const quick = props.quickFetcher();
+      const quick = await props.quickFetcher();
       if (quick && seq === loadSeq) applyResult(quick);
     } catch (e) {
       console.warn("快速加载统计失败:", e);
     }
   }
+  if (seq !== loadSeq) return;
+
+  // 给快速数据一帧渲染时间，再启动重统计（uTools preload 内 fetcher 的同步前缀仍会占主线程）
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  if (seq !== loadSeq) return;
+
   // 后台重统计：完成后自动刷新展示（仅当期间用户没有再次触发刷新时才应用，避免旧结果覆盖新数据）。
   // 按钮转为加载态；页面上仅在没有任何可用数据时才显示「加载中」，有数据则保持展示。
-  loading.value = true;
-  Promise.resolve(props.fetcher(forceRefresh))
-    .then((r) => {
-      if (seq !== loadSeq) return; // 已有更新一次的加载，丢弃旧结果
-      applyResult(r);
-    })
-    .catch((e) => {
-      console.error("加载用量统计失败:", e);
-    })
-    .finally(() => {
-      if (seq === loadSeq) loading.value = false;
-    });
+  try {
+    const r = await props.fetcher(forceRefresh);
+    if (seq !== loadSeq) return; // 已有更新一次的加载，丢弃旧结果
+    applyResult(r);
+  } catch (e) {
+    console.error("加载用量统计失败:", e);
+  } finally {
+    if (seq === loadSeq) loading.value = false;
+  }
 };
 
 const handleRefresh = () => {
@@ -205,8 +232,9 @@ const handleRefresh = () => {
   loadData(true);
 };
 
-// 切回本页时自动刷新（页面用 v-show 保活，onMounted 不会再跑）；保留用户已选的日期区间
-const { autoRefreshing, refreshNow } = usePageRefresh(props.pageApp, "usage", () => loadData(true));
+// 切回本页时自动刷新（页面用 v-show 保活，onMounted 不会再跑）；保留用户已选的日期区间。
+// 自动刷新走缓存校验即可，只有右上角手动刷新才传 force 全量重算。
+const { autoRefreshing, refreshNow } = usePageRefresh(props.pageApp, "usage", () => loadData(false));
 
 onMounted(refreshNow);
 

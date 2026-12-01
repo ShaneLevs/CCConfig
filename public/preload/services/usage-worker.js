@@ -71,6 +71,8 @@ const RUNNERS = {
   cline: (force) => require("./cline").readClineUsage(force),
   commandcode: (force) => require("./command-code").readCommandCodeUsage(force),
   reasonix: () => require("./reasonix-usage").readReasonixUsage(),
+  // 通用统计页快速路径：只读主线程预读的 13 个 agent 历史档，不解析任何源文件
+  common: () => require("./usage").readAllAgentUsage(),
 };
 
 parentPort.on("message", (msg) => {

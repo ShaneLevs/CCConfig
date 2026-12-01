@@ -2,7 +2,7 @@
 // pi.dev 无 JSON API，列表与详情页为 SSR HTML，这里做离线可重放的解析。
 const https = require("node:https");
 
-const { runPiCmd, PI_CMD_TIMEOUT } = require("./pi-common");
+const { runPiCmd, PI_CMD_TIMEOUT, validatePiSource } = require("./pi-common");
 const { t } = require("./i18n");
 const { assertSafeUrl, safeLookup } = require("./net-guard");
 
@@ -317,19 +317,29 @@ const sanitizeReadmeHtml = (html = "") => {
 // ==================== 安装 / 卸载 / 一键更新 ====================
 
 const installPiExtension = async (source) => {
-  const result = await runPiCmd(["install", source], PI_CMD_TIMEOUT.install);
-  return {
-    success: result.success,
-    message: result.success ? result.stdout : result.stderr,
-  };
+  try {
+    const safeSource = validatePiSource(source);
+    const result = await runPiCmd(["install", safeSource], PI_CMD_TIMEOUT.install);
+    return {
+      success: result.success,
+      message: result.success ? result.stdout : result.stderr,
+    };
+  } catch (e) {
+    return { success: false, message: e && e.message ? e.message : String(e) };
+  }
 };
 
 const uninstallPiExtension = async (source) => {
-  const result = await runPiCmd(["remove", source], PI_CMD_TIMEOUT.default);
-  return {
-    success: result.success,
-    message: result.success ? result.stdout : result.stderr,
-  };
+  try {
+    const safeSource = validatePiSource(source);
+    const result = await runPiCmd(["remove", safeSource], PI_CMD_TIMEOUT.default);
+    return {
+      success: result.success,
+      message: result.success ? result.stdout : result.stderr,
+    };
+  } catch (e) {
+    return { success: false, message: e && e.message ? e.message : String(e) };
+  }
 };
 
 // 一键更新全部已安装扩展（pi update --extensions）

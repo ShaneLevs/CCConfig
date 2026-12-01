@@ -3,7 +3,7 @@
 // 扩展市场在 pi-extensions，已装包启停在 pi-package-detail，这里统一再导出。
 const fs = require("node:fs");
 const path = require("node:path");
-const { execSync } = require("node:child_process");
+const { execFileSync } = require("node:child_process");
 const usage = require("./usage");
 const { isDirEntry } = require("./fs-utils");
 const { guardedJsonRequest } = require("./net-guard");
@@ -13,6 +13,7 @@ const {
   PI_NPM_DIR,
   PI_CMD_TIMEOUT,
   resolvePiPath,
+  resolvePiInvocation,
   readJson,
   writeJson,
   buildPiEnv,
@@ -528,13 +529,17 @@ const isPiInstalled = () => {
   // 1. 已知路径（resolvePiPath 找到真实路径）
   const piBin = resolvePiPath();
   if (piBin && piBin !== "pi") return true;
-  // 2. 兜底：shell 执行验证（覆盖 PATH 里但不在候选列表的安装方式）
+  // 2. 兜底：用解析后的 pi 入口验证（覆盖 PATH 里但不在候选列表的安装方式）
   try {
-    const out = execSync("pi --version", {
+    const invocation = resolvePiInvocation(resolvePiPath());
+    const [command, ...prefix] = invocation.includes("|")
+      ? invocation.split("|")
+      : [invocation];
+    const out = execFileSync(command, [...prefix, "--version"], {
       encoding: "utf-8",
       timeout: 8000,
-      shell: true,
       env: buildPiEnv(),
+      windowsHide: true,
     });
     return !!out.trim();
   } catch {

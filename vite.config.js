@@ -12,9 +12,40 @@ const pkg = JSON.parse(fs.readFileSync(path.resolve(__dirname, 'package.json'), 
 // 双 target：默认产出 uTools 插件（dist/），CCCONFIG_TARGET=app 产出桌面版（dist-app/）
 const IS_APP = process.env.CCCONFIG_TARGET === 'app'
 const OUT_DIR = IS_APP ? 'dist-app' : 'dist'
+const PRELOAD_SRC = path.resolve(__dirname, 'public/preload')
+
+// preload 以源码模块形态发布：services.js 只做入口装配，依赖放在随包 node_modules。
+// 不把 services/ 与依赖合并成单文件，审核时可直接逐文件核对，增量改动也不会整包重下。
+const pruneSourceMaps = (dir) => {
+  if (!fs.existsSync(dir)) return
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, entry.name)
+    if (entry.isDirectory()) {
+      // 依赖包的可执行软链对 preload 无用，Windows 打包容易出问题，直接清掉。
+      if (entry.name === '.bin') fs.rmSync(p, { recursive: true, force: true })
+      else pruneSourceMaps(p)
+    } else if (entry.name.endsWith('.map')) {
+      fs.rmSync(p, { force: true })
+    }
+  }
+}
+
+const copyPreloadSource = (outDir) => {
+  fs.copyFileSync(path.join(PRELOAD_SRC, 'services.js'), path.join(outDir, 'services.js'))
+  fs.copyFileSync(path.join(PRELOAD_SRC, 'package.json'), path.join(outDir, 'package.json'))
+  for (const name of ['services', 'node_modules']) {
+    const dest = path.join(outDir, name)
+    fs.rmSync(dest, { recursive: true, force: true })
+    fs.cpSync(path.join(PRELOAD_SRC, name), dest, { recursive: true })
+  }
+  const sharedI18n = path.join(outDir, 'shared', 'i18n')
+  fs.rmSync(sharedI18n, { recursive: true, force: true })
+  fs.cpSync(path.resolve(__dirname, 'shared/i18n'), sharedI18n, { recursive: true })
+  pruneSourceMaps(path.join(outDir, 'node_modules'))
+}
 
 function bundlePreloadPlugin() {
-  // 桌面与 uTools 都从 dist/preload 取打好的 CJS；所有目标统一将 electron 交给宿主运行时。
+  // 桌面与 uTools 都从 dist/preload 取源码入口；所有目标统一将 electron 交给宿主运行时。
   const preloadExternal = ['electron']
   const buildPreload = async () => {
     const outDir = path.resolve(__dirname, 'dist/preload')
@@ -31,29 +62,8 @@ function bundlePreloadPlugin() {
       allowOverwrite: true,
       logLevel: 'info',
     })
-    await esbuildBuild({
-      entryPoints: [path.resolve(__dirname, 'public/preload/services.js')],
-      bundle: true,
-      platform: 'node',
-      target: 'node18',
-      outfile: path.join(outDir, 'services.js'),
-      format: 'cjs',
-      external: preloadExternal,
-      allowOverwrite: true,
-      logLevel: 'info',
-    })
-    // 统计后台线程（worker_threads）独立打包：worker 必须以真实文件路径被 new Worker 加载，
-    // 不能混进 services.js（bundle 后的模块系统里拿不到独立入口）
-    await esbuildBuild({
-      entryPoints: [path.resolve(__dirname, 'public/preload/services/usage-worker.js')],
-      bundle: true,
-      platform: 'node',
-      target: 'node18',
-      outfile: path.join(outDir, 'usage-worker.js'),
-      format: 'cjs',
-      allowOverwrite: true,
-      logLevel: 'info',
-    })
+    copyPreloadSource(outDir)
+    // 统计 worker 也按源码随 services/ 发布，不再单独打成 800KB+ 的构建产物。
     // 共享面板静态页按发行目标分别落到 dist/panel.html 与 dist-app/tray.html。
     // 开发服务器从 /panel.html 提供同一份页面，页面脚本仍是原生 JS，不依赖 Vite 入口。
     const panelHtml = fs.readFileSync(path.resolve(__dirname, 'shared/panel/panel.html'), 'utf8')
@@ -67,19 +77,19 @@ function bundlePreloadPlugin() {
         : panelHtml,
       'utf8',
     )
-    // Vite 会把 public/preload 整个复制到 dist（含 node_modules），但依赖已被 esbuild
-    // bundle 进 services.js，运行时不需要；且 js-yaml 自带 .map 调试文件，uTools 打包会
-    // 拒绝，因此构建后清理复制的 node_modules
-    const nodeModulesDir = path.join(outDir, 'node_modules')
-    if (fs.existsSync(nodeModulesDir)) {
-      fs.rmSync(nodeModulesDir, { recursive: true, force: true })
-    }
+    // 依赖按源码 require 从随包 node_modules 解析；只清理 uTools 打包会拒绝的 .map 调试文件。
+    pruneSourceMaps(path.join(outDir, 'node_modules'))
   }
   return {
     name: 'bundle-preload',
     async buildStart() { await buildPreload() },
     async closeBundle() {
       await buildPreload()
+      // 桌面版前端不需要 preload 目录：preload 已由 prepare-sidecar 组装到 Tauri resources，
+      // public/preload 被 Vite 复制进 dist-app 只会白白带上 node_modules。
+      if (IS_APP) {
+        fs.rmSync(path.resolve(__dirname, 'dist-app/preload'), { recursive: true, force: true })
+      }
       // 清理构建产物中的 macOS 系统文件（uTools 打包可能拒绝 .DS_Store）
       const walk = (dir) => {
         if (!fs.existsSync(dir)) return

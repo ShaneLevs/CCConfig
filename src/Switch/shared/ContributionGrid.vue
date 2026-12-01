@@ -1,7 +1,6 @@
 <script setup>
-import { ref, computed, onMounted, onUnmounted } from "vue";
+import { ref, computed, watch, onMounted, onUnmounted, nextTick } from "vue";
 import { useI18n } from "vue-i18n";
-import { Tooltip } from "tdesign-vue-next";
 import { agentLabel } from "../../composables/agentMeta";
 import { useUnitFormat } from "../../composables/useUnitFormat";
 import { modelTokensOf } from "../../composables/usageTokens";
@@ -21,39 +20,6 @@ const weekdayLabels = computed(() => {
 const props = defineProps({
   contributions: { type: Array, default: () => [] },
 });
-
-// 单元格 tooltip 的位置自适应。
-// 内容高度随当天命中的 agent / 模型数变化，固定 placement="top" 时，热力图正在页面上边缘或
-// 下边缘的那几行会被顶出可视区。popper 自带的 flip 在 base placement（无 -start/-end 变体）下
-// 兜底列表只有「对向」一个方向（top ↔ bottom），永远不会尝试左右，所以这里显式给出四向兜底
-// 顺序；再用 preventOverflow 的 altAxis 在次轴上夹紧（例如翻到左右后仍贴着页面上下边界）。
-const TOOLTIP_POPPER_OPTIONS = {
-  modifiers: [
-    {
-      name: "flip",
-      options: {
-        fallbackPlacements: [
-          "bottom",
-          "right",
-          "left",
-          "bottom-start",
-          "bottom-end",
-          "top-start",
-          "top-end",
-          "right-start",
-          "right-end",
-          "left-start",
-          "left-end",
-        ],
-        padding: 12,
-      },
-    },
-    {
-      name: "preventOverflow",
-      options: { altAxis: true, padding: 12 },
-    },
-  ],
-};
 
 const CELL_SIZE = 12;
 const CELL_GAP = 3;
@@ -139,6 +105,89 @@ const buildAgentGroups = (day) => {
     .sort((a, b) => b.tokens - a.tokens);
 };
 
+// 只给当前悬浮的那一天生成 tooltip 内容。以前每个单元格都渲染一个 TDesign Tooltip，
+// 365 天 × 每天全部模型会在数据量大时产生数万 VNode，直接卡死主线程；现在整个热力图
+// 共用一个自绘浮层，模型行只在鼠标移入时计算。
+const hover = ref(null); // { day, x, y, ready }：x / y 是相对 contrib-wrapper 的左上角坐标
+const tipRef = ref(null);
+const hoverDay = computed(() => hover.value?.day || null);
+const hoverGroups = computed(() => (hoverDay.value ? buildAgentGroups(hoverDay.value) : []));
+const hoverModelLines = computed(() =>
+  hoverDay.value && hoverGroups.value.length === 0
+    ? modelLinesOf(hoverDay.value.models, hoverDay.value.tokens || 0)
+    : []
+);
+
+const TIP_MARGIN = 8;
+const TIP_GAP = 8;
+let tipAnchorRect = null;
+let tipSeq = 0;
+
+// 先以隐藏状态渲染浮层，拿到真实宽高后再定位：宽度随模型名在 160–320px 之间变化，
+// 高度也会随 agent / 模型数量变化，按固定半宽估算会在窗口边缘越界。
+const placeTip = () => {
+  const tip = tipRef.value;
+  const wrap = containerRef.value;
+  if (!hover.value || !tip || !wrap || !tipAnchorRect) return;
+
+  const tipRect = tip.getBoundingClientRect();
+  const wrapRect = wrap.getBoundingClientRect();
+  const anchor = tipAnchorRect;
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+
+  // 横向：居中对齐单元格，再整体夹回视口内
+  const maxLeft = Math.max(TIP_MARGIN, vw - tipRect.width - TIP_MARGIN);
+  const left = Math.min(
+    Math.max(anchor.left + anchor.width / 2 - tipRect.width / 2, TIP_MARGIN),
+    maxLeft
+  );
+
+  // 纵向：优先放单元格上方；上方不够翻到下方，两侧都不够时选空间更大的一侧并夹回视口内
+  const above = anchor.top - TIP_GAP - tipRect.height;
+  const below = anchor.bottom + TIP_GAP;
+  let top;
+  if (above >= TIP_MARGIN) {
+    top = above;
+  } else if (below + tipRect.height <= vh - TIP_MARGIN) {
+    top = below;
+  } else {
+    top = anchor.top >= vh - anchor.bottom ? above : below;
+  }
+  top = Math.min(Math.max(top, TIP_MARGIN), Math.max(TIP_MARGIN, vh - tipRect.height - TIP_MARGIN));
+
+  hover.value = {
+    ...hover.value,
+    x: left - wrapRect.left,
+    y: top - wrapRect.top,
+    ready: true,
+  };
+};
+
+const showTip = (day, event) => {
+  if (!day.date || !containerRef.value) return;
+  tipAnchorRect = event.currentTarget.getBoundingClientRect();
+  const seq = ++tipSeq;
+  hover.value = { day, x: 0, y: 0, ready: false };
+  nextTick(() => {
+    if (seq === tipSeq && hover.value) placeTip();
+  });
+};
+
+const hideTip = () => {
+  tipSeq++;
+  tipAnchorRect = null;
+  hover.value = null;
+};
+
+// 日期筛选 / 数据刷新后旧的悬浮日期可能已不在新数据里
+watch(
+  () => props.contributions,
+  () => {
+    hover.value = null;
+  }
+);
+
 const allWeeks = computed(() => {
   const contribs = props.contributions || [];
   if (!contribs.length) return [];
@@ -171,10 +220,9 @@ const allWeeks = computed(() => {
       date: key,
       tokens: d ? d.tokens : 0,
       models: d ? d.models : undefined,
+      agentModels: d ? d.agentModels : undefined,
       level,
       totalText: d ? fmt(d.tokens) : "0",
-      modelLines: d ? modelLinesOf(d.models, d.tokens || 0) : [],
-      agentGroups: d ? buildAgentGroups(d) : [],
     });
     if (currentWeek.length === 7) { result.push(currentWeek); currentWeek = []; }
     cursor.setDate(cursor.getDate() + 1);
@@ -234,45 +282,54 @@ const monthLabels = computed(() => {
       <div class="contrib-grid" :style="{ width: gridWidth + 'px' }">
         <div v-for="(week, wi) in visibleWeeks" :key="wi" class="contrib-week">
           <template v-for="(day, di) in week" :key="di">
-            <Tooltip
+            <div
               v-if="day.date"
-              placement="top"
-              :show-arrow="true"
-              :popper-options="TOOLTIP_POPPER_OPTIONS"
-            >
-              <template #content>
-                <div class="tip-content">
-                  <div class="tip-header">
-                    <span class="tip-date">{{ day.date }}</span>
-                    <span class="tip-total">{{ day.totalText || '0' }}</span>
-                  </div>
-                  <!-- 通用统计页：按 agent 分组（标题 + 该 agent 的模型明细） -->
-                  <template v-if="day.agentGroups.length">
-                    <div v-for="group in day.agentGroups" :key="group.agent" class="tip-group">
-                      <div class="tip-group-header">
-                        <span class="tip-agent">{{ group.label }}</span>
-                        <span class="tip-group-total">{{ group.totalText }}</span>
-                      </div>
-                      <div v-for="m in group.lines" :key="m.name" class="tip-line tip-line-grouped">
-                        <span class="tip-name">{{ m.name }}</span>
-                        <span class="tip-detail">{{ lineText(m) }}</span>
-                      </div>
-                    </div>
-                  </template>
-                  <!-- 单 agent 统计页：不分组，直接平铺 -->
-                  <template v-else>
-                    <div v-for="m in day.modelLines" :key="m.name" class="tip-line">
-                      <span class="tip-name">{{ m.name }}</span>
-                      <span class="tip-detail">{{ lineText(m) }}</span>
-                    </div>
-                  </template>
-                </div>
-              </template>
-              <div :class="['contrib-cell', `level-${day.level}`]"></div>
-            </Tooltip>
+              :class="['contrib-cell', `level-${day.level}`]"
+              @mouseenter="showTip(day, $event)"
+              @mouseleave="hideTip"
+            ></div>
             <div v-else :class="['contrib-cell', `level-${day.level}`]"></div>
           </template>
         </div>
+      </div>
+    </div>
+
+    <!-- 单个悬浮浮层：只按当前 hover 的日期计算模型明细，避免 365 个 Tooltip 同时构建内容 -->
+    <div
+      v-if="hover"
+      ref="tipRef"
+      class="contrib-tip"
+      :style="{
+        left: hover.x + 'px',
+        top: hover.y + 'px',
+        visibility: hover.ready ? 'visible' : 'hidden',
+      }"
+    >
+      <div class="tip-content">
+        <div class="tip-header">
+          <span class="tip-date">{{ hover.day.date }}</span>
+          <span class="tip-total">{{ hover.day.totalText || '0' }}</span>
+        </div>
+        <!-- 通用统计页：按 agent 分组（标题 + 该 agent 的模型明细） -->
+        <template v-if="hoverGroups.length">
+          <div v-for="group in hoverGroups" :key="group.agent" class="tip-group">
+            <div class="tip-group-header">
+              <span class="tip-agent">{{ group.label }}</span>
+              <span class="tip-group-total">{{ group.totalText }}</span>
+            </div>
+            <div v-for="m in group.lines" :key="m.name" class="tip-line tip-line-grouped">
+              <span class="tip-name">{{ m.name }}</span>
+              <span class="tip-detail">{{ lineText(m) }}</span>
+            </div>
+          </div>
+        </template>
+        <!-- 单 agent 统计页：不分组，直接平铺 -->
+        <template v-else>
+          <div v-for="m in hoverModelLines" :key="m.name" class="tip-line">
+            <span class="tip-name">{{ m.name }}</span>
+            <span class="tip-detail">{{ lineText(m) }}</span>
+          </div>
+        </template>
       </div>
     </div>
   </div>
@@ -280,6 +337,7 @@ const monthLabels = computed(() => {
 
 <style scoped>
 .contrib-wrapper {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -397,11 +455,26 @@ const monthLabels = computed(() => {
   outline-offset: 1px;
 }
 
+/* Tooltip：整个热力图共用一个浮层，位置随悬浮格子更新 */
+.contrib-tip {
+  position: absolute;
+  z-index: 20;
+  box-sizing: border-box;
+  width: max-content;
+  min-width: 160px;
+  max-width: min(320px, calc(100vw - 48px));
+  padding: 8px 10px;
+  border-radius: var(--td-radius-medium, 6px);
+  color: #fff;
+  background: var(--td-gray-color-13, #2c2c2c);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+  pointer-events: none;
+}
+
 /* Tooltip content */
 .tip-content {
   min-width: 160px;
-  /* 四向 flip 只决定「往哪边弹」，解决不了「弹出来比视口还高」：agent 很多的极端日期仍会
-     超出一屏。这里把高度上限压到视口的一部分，超出部分在弹窗内部滚动。 */
+  /* agent 很多的极端日期仍可能超出一屏：把高度上限压到视口的一部分，超出部分在弹窗内部滚动。 */
   max-height: 70vh;
   overflow-y: auto;
   overscroll-behavior: contain;

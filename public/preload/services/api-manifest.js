@@ -112,6 +112,7 @@ module.exports = {
     "collectCommonUsageAsync",
     "collectCommonUsage",
     "readCommonUsage",
+    "readCommonUsageAsync",
     "readCommonUsageForTray",
   ],
 

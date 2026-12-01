@@ -20,8 +20,8 @@
 // 指令文案固定中文：uTools 插件只服务国内用户，不跟随界面语言，也不提供英文别名。
 const db = require('./db')
 const i18n = require('./i18n')
-const zhCNNative = require('../../../shared/i18n/zh-CN/native.json')
-const enUSNative = require('../../../shared/i18n/en-US/native.json')
+const zhCNNative = i18n.readMessages('zh-CN', 'native')
+const enUSNative = i18n.readMessages('en-US', 'native')
 const SKILL_URL_REGEX =
   "/^https:\\/\\/(www\\.)?(skillhub\\.(tencent\\.com|cn)\\/skills\\/[\\w-]+(\\/[\\w-]+)?|modelscope\\.cn\\/skills\\/@[\\w-]+\\/[\\w-]+)$/";
 

@@ -1,21 +1,31 @@
 // 统计异步入口（渲染层调用）：把重统计放到 worker_threads 后台线程执行。
-// - worker 文件随 preload 一起 esbuild 打包为 dist/preload/usage-worker.js（见 vite.config.js）；
+// - worker 文件随 preload 源码一起发布为 services/usage-worker.js；
 // - 主线程预读 worker 需要的 DB 文档（各 agent 历史档 / Claude 热力图）作为种子传入，
 //   worker 内 db.get 命中种子、db.put 收集写队列，任务结束后主线程重放真实写库；
 // - worker 不可用（线程创建失败 / 超时 / 报错）时回退到原同步调用，行为不变只是阻塞。
 //
 // 注意：主线程侧 window.utools 是真实环境；本模块只处理 agent usage 统计相关入口。
 
+const fs = require('node:fs')
 const db = require('./db')
 const { Worker } = require("node:worker_threads");
 const path = require("node:path");
 
-// 与 usage.js 的 AGENT_USAGE_IDS 对应的种子文档前缀
-const AGENT_SEED_PREFIXES = [
-  "ccconfig_agent_usage_",
-  "ccconfig_heatmap_",
-  "ccconfig_usage_cache_",
-  "ccconfig_dsh_usage_cache_",
+// 与 usage.js 的 AGENT_USAGE_IDS 保持一致：common 任务需要一次读取全部 agent 历史档
+const AGENT_USAGE_IDS = [
+  "claude",
+  "opencode",
+  "pi",
+  "codex",
+  "omp",
+  "dsh",
+  "zcode",
+  "grok",
+  "cline",
+  "commandcode",
+  "minimax",
+  "kimi",
+  "reasonix",
 ];
 
 // worker 单任务超时：SQLite 子进程回退 + 大 JSONL 全量解析的最坏情况
@@ -26,7 +36,12 @@ let _seq = 0;
 // taskId -> { resolve, reject, timer }
 const _pending = new Map();
 
-const workerPath = () => path.join(__dirname, "usage-worker.js");
+// 源码直接 require 时 worker 与 usage-async 同目录；dist / sidecar 里 services.js
+// 在 preload 根目录，worker 在 services/ 子目录。两处都兼容。
+const workerPath = () => {
+  const direct = path.join(__dirname, "usage-worker.js");
+  return fs.existsSync(direct) ? direct : path.join(__dirname, "services", "usage-worker.js");
+};
 
 const ensureWorker = () => {
   if (_worker && !_worker.__dead) return _worker;
@@ -91,20 +106,29 @@ const replayWrites = (docs) => {
   }
 };
 
-// 主线程预读 worker 需要的种子文档（历史档 / 热力图 / 缓存），worker 内 db.get 直接命中
-const collectSeedDocs = () => {
-  const seeds = {};
-  try {
-    const all = db.allDocs();
-    const docs = Array.isArray(all) ? all : all && all.docs ? all.docs : [];
-    for (const doc of docs || []) {
-      if (!doc || !doc._id) continue;
-      if (AGENT_SEED_PREFIXES.some((p) => doc._id.startsWith(p))) {
-        seeds[doc._id] = JSON.parse(JSON.stringify(doc));
-      }
+// 主线程按任务精确预读种子文档（历史档 / 热力图 / 缓存），worker 内 db.get 直接命中。
+// 不能用 db.allDocs() 全库扫描再过滤：通用统计页一次会起 13 个任务，全库扫描会被放大 13 倍，
+// 统计历史档越大阻塞越久（用户侧表现为点开统计页直接卡死）。每个 agent 只读自己那份文档。
+const collectSeedDocs = (agent, nativeId) => {
+  const ids = [];
+  if (agent === "common") {
+    for (const id of AGENT_USAGE_IDS) ids.push(`ccconfig_agent_usage_${id}_${nativeId}`);
+  } else {
+    ids.push(`ccconfig_agent_usage_${agent}_${nativeId}`);
+    if (agent === "claude") {
+      ids.push(`ccconfig_heatmap_${nativeId}`, `ccconfig_usage_cache_${nativeId}`);
+    } else if (agent === "dsh") {
+      ids.push(`ccconfig_dsh_usage_cache_${nativeId}`);
     }
-  } catch (e) {
-    console.warn("[usage-async] 预读种子文档失败:", e);
+  }
+  const seeds = {};
+  for (const id of ids) {
+    try {
+      const doc = db.get(id);
+      if (doc) seeds[id] = doc;
+    } catch (e) {
+      console.warn("[usage-async] 预读种子文档失败:", id, e);
+    }
   }
   return seeds;
 };
@@ -139,18 +163,19 @@ const runInWorker = (agent, force) =>
       reject(new Error("worker 统计超时"));
     }, TASK_TIMEOUT_MS);
     _pending.set(id, { resolve, reject, timer });
+    const nid = (() => {
+      try { return db.getNativeId(); } catch { return "main"; }
+    })();
     _queue.push({
       msg: {
         id,
         agent,
         force: !!force,
-        seed: collectSeedDocs(),
+        seed: collectSeedDocs(agent, nid),
         home: (() => {
           try { return window.utools.getPath("home"); } catch { return "/"; }
         })(),
-        nid: (() => {
-          try { return db.getNativeId(); } catch { return "main"; }
-        })(),
+        nid,
       },
     });
     _drain();
@@ -195,6 +220,10 @@ const readMinimaxUsageAsync = () =>
 const readAgentUsageFromHistory = (agent) =>
   require("./usage").readAgentUsageFromHistory(agent);
 
+// 通用统计页快速路径：合并 13 个 agent 的历史档也放到 worker，避免大对象构建阻塞渲染层
+const readCommonUsageAsync = () =>
+  withFallback("common", false, () => require("./usage").readAllAgentUsage());
+
 const readZcodeUsageAsync = () =>
   withFallback("zcode", false, () => require("./zcode").readZcodeUsage());
 
@@ -237,4 +266,5 @@ module.exports = {
   readReasonixUsageAsync,
   readReasonixUsageFromHistory,
   readAgentUsageFromHistory,
+  readCommonUsageAsync,
 };
