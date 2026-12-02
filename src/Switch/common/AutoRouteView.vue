@@ -2,7 +2,7 @@
 import { ref, computed, onMounted, onUnmounted } from "vue";
 import { useI18n } from "vue-i18n";
 import { MessagePlugin, Button, Switch, Tag, Tooltip, Dialog, CheckboxGroup, Checkbox, Input, Cascader, RadioGroup, RadioButton, Select } from "tdesign-vue-next";
-import { CopyIcon, SendIcon, AddIcon, DeleteIcon, ChevronDownIcon, DragMoveIcon } from "tdesign-icons-vue-next";
+import { CopyIcon, SendIcon, AddIcon, DeleteIcon, ChevronDownIcon, DragMoveIcon, InfoCircleIcon } from "tdesign-icons-vue-next";
 import { useAutoRouteStatus } from "../../composables/useAutoRouteStatus";
 import { useAgentVisibility } from "../../composables/useAgentVisibility";
 import { usePageRefresh } from "../../composables/usePageRefresh";
@@ -687,6 +687,9 @@ onUnmounted(() => {
     <div class="autoroute-card">
       <div class="autoroute-status-row">
         <Switch v-model="config.enabled" @change="onToggleEnabled" />
+        <Tooltip :content="t('commonApp.autoRoute.runningHint')" placement="top" overlay-class-name="autoroute-tip-popup">
+          <InfoCircleIcon class="autoroute-info-icon" />
+        </Tooltip>
         <Tag v-if="status.running" theme="success" size="small">{{ t('commonApp.autoRoute.running') }}</Tag>
         <Tag v-else theme="default" size="small">{{ t('commonApp.autoRoute.stopped') }}</Tag>
         <template v-if="status.running">
@@ -696,11 +699,20 @@ onUnmounted(() => {
           </Button>
         </template>
       </div>
-      <div class="autoroute-hint">{{ t('commonApp.autoRoute.runningHint') }}</div>
 
       <div class="autoroute-form-row">
         <span class="autoroute-label">{{ t('commonApp.autoRoute.port') }}</span>
         <Input v-model="portDraft" type="number" size="small" class="autoroute-port" placeholder="1-65535" @change="onPortChange" />
+        <span class="autoroute-label">{{ t('commonApp.autoRoute.gatewayKey') }}</span>
+        <code class="autoroute-key">{{ config.key }}</code>
+        <Tooltip :content="t('common.copy')" placement="top">
+          <Button size="small" variant="text" @click="copy(config.key)">
+            <template #icon><CopyIcon /></template>
+          </Button>
+        </Tooltip>
+        <Tooltip :content="t('commonApp.autoRoute.keyHint')" placement="top" overlay-class-name="autoroute-tip-popup">
+          <InfoCircleIcon class="autoroute-info-icon" />
+        </Tooltip>
       </div>
 
       <div class="autoroute-form-row">
@@ -709,9 +721,9 @@ onUnmounted(() => {
           <RadioButton value="direct">{{ t('commonApp.autoRoute.modeDirect') }}</RadioButton>
           <RadioButton value="mapping">{{ t('commonApp.autoRoute.modeMapping') }}</RadioButton>
         </RadioGroup>
-        <span v-if="isMappingMode" class="autoroute-hint autoroute-mode-hint">
-          {{ t('commonApp.autoRoute.mappingHint') }}
-        </span>
+        <Tooltip :content="t('commonApp.autoRoute.mappingHint')" placement="top" overlay-class-name="autoroute-tip-popup">
+          <InfoCircleIcon class="autoroute-info-icon" />
+        </Tooltip>
       </div>
 
       <template v-if="!isMappingMode">
@@ -728,9 +740,9 @@ onUnmounted(() => {
             :placeholder="t('commonApp.autoRoute.selectModelsPlaceholder')"
             @change="saveSelection"
           />
-        </div>
-        <div class="autoroute-hint">
-          {{ t('commonApp.autoRoute.enabledModelsHint', { count: modelCount }) }}
+          <Tooltip :content="t('commonApp.autoRoute.enabledModelsHint', { count: modelCount })" placement="top" overlay-class-name="autoroute-tip-popup">
+            <InfoCircleIcon class="autoroute-info-icon" />
+          </Tooltip>
         </div>
       </template>
 
@@ -819,6 +831,9 @@ onUnmounted(() => {
                 class="autoroute-mapping-strategy"
                 @change="(val) => onMappingStrategyChange(i, val)"
               />
+              <Tooltip :content="t('commonApp.autoRoute.strategyHint')" placement="top" overlay-class-name="autoroute-tip-popup">
+                <InfoCircleIcon class="autoroute-info-icon" />
+              </Tooltip>
               <Tooltip :content="t('commonApp.autoRoute.removeMapping')" placement="top">
                 <Button size="small" variant="text" theme="danger" @click="removeMapping(i)">
                   <template #icon><DeleteIcon /></template>
@@ -886,19 +901,20 @@ onUnmounted(() => {
           >
             <template #icon><AddIcon /></template> {{ t('commonApp.autoRoute.addMapping') }}
           </Button>
-          <span class="autoroute-hint">
-            {{ t(hasMultiModelMappings ? 'commonApp.autoRoute.mappingStatus' : 'commonApp.autoRoute.mappingStatusSimple', { ready: readyMappings, total: mappingRows.length, max: MAX_MAPPINGS }) }}
-          </span>
-        </div>
-        <div v-if="hasMultiModelMappings" class="autoroute-hint">
-          {{ t('commonApp.autoRoute.strategyHint') }}
+          <Tooltip
+            :content="t(hasMultiModelMappings ? 'commonApp.autoRoute.mappingStatus' : 'commonApp.autoRoute.mappingStatusSimple', { ready: readyMappings, total: mappingRows.length, max: MAX_MAPPINGS })"
+            placement="top"
+            overlay-class-name="autoroute-tip-popup"
+          >
+            <InfoCircleIcon class="autoroute-info-icon" />
+          </Tooltip>
         </div>
         <div class="autoroute-form-row">
           <span class="autoroute-label">{{ t('commonApp.autoRoute.rewriteModel') }}</span>
           <Switch v-model="config.rewriteModel" @change="onRewriteModelChange" />
-          <span class="autoroute-hint autoroute-mode-hint">
-            {{ t('commonApp.autoRoute.rewriteModelHint') }}
-          </span>
+          <Tooltip :content="t('commonApp.autoRoute.rewriteModelHint')" placement="top" overlay-class-name="autoroute-tip-popup">
+            <InfoCircleIcon class="autoroute-info-icon" />
+          </Tooltip>
         </div>
       </template>
     </div>
@@ -977,21 +993,23 @@ onUnmounted(() => {
     <!-- 下发到 Agent 弹窗 -->
     <Dialog
       v-model:visible="dispatchDialog"
-      :header="t('commonApp.autoRoute.dispatchTitle')"
       width="520px"
       dialog-class-name="autoroute-dispatch-dialog"
       :confirm-btn="{ content: t('commonApp.autoRoute.dispatch'), theme: 'primary', loading: dispatchSubmitting }"
       @confirm="handleDispatch"
     >
+      <template #header>
+        {{ t('commonApp.autoRoute.dispatchTitle') }}
+        <Tooltip :content="dispatchHint" placement="bottom" overlay-class-name="autoroute-tip-popup">
+          <InfoCircleIcon class="autoroute-info-icon" />
+        </Tooltip>
+      </template>
       <div class="autoroute-dispatch-form">
         <CheckboxGroup v-model="dispatchTargets" class="autoroute-dispatch-agents">
           <label v-for="opt in AGENT_DISPATCH_OPTIONS" :key="opt.value" class="autoroute-dispatch-agent">
             <Checkbox :value="opt.value">{{ opt.label }}</Checkbox>
           </label>
         </CheckboxGroup>
-        <div class="autoroute-hint">
-          {{ dispatchHint }}
-        </div>
       </div>
     </Dialog>
   </div>

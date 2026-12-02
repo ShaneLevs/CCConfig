@@ -16,6 +16,26 @@
 .autoroute-form-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .autoroute-label { font-size: 12px; color: var(--td-text-color-placeholder); flex-shrink: 0; }
 .autoroute-port { width: 110px; }
+/* 说明文字统一收进 tooltip：行内只留悬停触发的信息图标 */
+.autoroute-info-icon {
+  font-size: 15px;
+  color: var(--td-text-color-placeholder);
+  cursor: help;
+  flex-shrink: 0;
+}
+.autoroute-info-icon:hover { color: var(--td-text-color-secondary); }
+/* tooltip 弹层：长说明限宽并放大行距 */
+.autoroute-tip-popup .t-popup__content { max-width: 360px; line-height: 1.7; }
+/* 网关 key：等宽展示，超长换行不撑破布局 */
+.autoroute-key {
+  font-family: var(--td-font-family-code, Menlo, Consolas, monospace);
+  font-size: 12px;
+  color: var(--td-text-color-primary);
+  background: var(--td-bg-color-component);
+  padding: 3px 8px;
+  border-radius: var(--td-radius-default);
+  word-break: break-all;
+}
 .autoroute-cascader { flex: 1; min-width: 320px; }
 /* 模型映射行：第一行拖拽手柄 + 映射名 + 调配策略 + 删除，下面按序排列最多 3 个目标模型 */
 .autoroute-mapping-row {
@@ -127,11 +147,9 @@
 .autoroute-mapping-arrow { color: var(--td-text-color-placeholder); flex-shrink: 0; }
 .autoroute-mapping-target { flex: 1; min-width: 220px; }
 .autoroute-add-mapping-model { align-self: flex-start; }
-.autoroute-mode-hint { flex: 1; min-width: 200px; }
 /* 级联弹层：TDesign 默认每列写死 148px，改为适应内容宽度 */
 .autoroute-cascader-popup .t-cascader__menu { width: auto; min-width: 200px; max-width: 40vw; }
 /* 网关页复选框绿色已由 main.css 全局规则统一处理（含 teleport 弹层） */
-.autoroute-hint { font-size: 12px; color: var(--td-text-color-placeholder); line-height: 1.6; }
 .autoroute-endpoints { gap: 6px; }
 /* 标题行可点击展开/收起接口列表（默认收起，避免占位过长） */
 .autoroute-endpoints-header {
