@@ -19,7 +19,7 @@ npm run bump -- 1.0.2  # 同步 5 处版本号，勿手改单个文件
 
 提交前缀：`feat:` / `fix:` / `style:` / `docs:` / `refactor:` + 中文描述。`origin` 为 ShaneLevs/CCConfig，日常直接提交 `main`。
 
-版本号落点：`package.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`、`public/plugin.json`。`scripts/version-files.mjs` 是唯一清单。发版顺序：`bump` → `version:check`（含 uTools 发版门禁）→ `npm run build` → **新开子代理**使用 `.agents/skills/utools-plugin-selfcheck/SKILL.md` 审查 `dist/`（只读、不执行插件代码；报告有「必须整改」即停止发版）→ 提交推送 → 小写 `vX.Y.Z` tag → `gh release create --generate-notes`。每次 Release 都重新开子代理，不复用上一版结论。Release 发布后 CI 用 macOS / Windows runner 构建 dmg 与 NSIS exe 并覆盖上传同名资产；workflow 必须已在 `main`。uTools 仍手动上传 `dist/`。tag 必须等于 `v` + `package.json` 版本。CI 失败可 `gh run rerun <id> --failed`；兜底本地 `tauri:build` 后 `gh release upload --clobber`。
+版本号落点：`package.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`、`public/plugin.json`。`scripts/version-files.mjs` 是唯一清单。发版顺序：`bump` → `version:check`（含 uTools 发版门禁）→ `npm run build` → 提交推送 → 小写 `vX.Y.Z` tag → `gh release create --generate-notes`。`.agents/skills/utools-plugin-selfcheck/SKILL.md` 的自查只在用户明确要求时执行（需要时新开子代理，只读、不执行插件代码；有「必须整改」即停止发版），不作为每次发版的固定步骤。Release 发布后 CI 用 macOS / Windows runner 构建 dmg 与 NSIS exe 并覆盖上传同名资产；workflow 必须已在 `main`。uTools 仍手动上传 `dist/`。tag 必须等于 `v` + `package.json` 版本。CI 失败可 `gh run rerun <id> --failed`；兜底本地 `tauri:build` 后 `gh release upload --clobber`。
 
 自动更新（设置 → 关于）依赖 GitHub Release 的 `latest.json` 与签名更新包。CI 需要 Secret `TAURI_SIGNING_PRIVATE_KEY`（私钥有密码时再加 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`）；未配置时跳过更新包、普通安装包照常发布。公钥在 `src-tauri/tauri.conf.json` 的 `plugins.updater.pubkey`，私钥与公钥必须成对，丢失私钥后只能换新密钥并让用户重新安装一次。
 
