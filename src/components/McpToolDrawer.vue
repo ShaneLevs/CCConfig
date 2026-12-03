@@ -5,13 +5,13 @@ import { Drawer, Tag, Skeleton, Empty, MessagePlugin, Button, Tooltip } from "td
 import { CopyIcon } from "tdesign-icons-vue-next";
 
 // 通用 MCP 工具查看抽屉
-// 用法：<McpToolDrawer v-model:visible="show" :server-name="name" :config="config" />
-// 打开（或 config 变化）时自动调用 getMcpServerTools 探活并展示工具列表
+// 用法：<McpToolDrawer v-model:visible="show" :scope="scope" :server-name="name" />
+// 打开时只把作用域和服务器名交给 preload；执行配置由 preload 从已保存项重新读取。
 
 const props = defineProps({
   visible: { type: Boolean, default: false },
   serverName: { type: String, default: "" },
-  config: { type: Object, default: null },
+  scope: { type: String, default: "" },
 });
 
 const emit = defineEmits(["update:visible"]);
@@ -22,12 +22,15 @@ const toolLoading = ref(false);
 const toolError = ref("");
 
 const loadTools = async () => {
-  if (!props.config) return;
+  if (!props.scope || !props.serverName) return;
   toolList.value = [];
   toolLoading.value = true;
   toolError.value = "";
   try {
-    const result = await window.services.getMcpServerTools(props.config);
+    const result = await window.services.getMcpServerTools({
+      scope: props.scope,
+      name: props.serverName,
+    });
     if (result.success) {
       toolList.value = result.tools;
       if (result.tools.length === 0) {
@@ -50,8 +53,8 @@ watch(() => props.visible, (v) => {
   if (v) loadTools();
 });
 
-// 打开状态下 config 变化（切换服务器）时重新探活
-watch(() => props.config, () => {
+// 打开状态下切换服务器时重新探活
+watch(() => [props.scope, props.serverName], () => {
   if (props.visible) loadTools();
 });
 

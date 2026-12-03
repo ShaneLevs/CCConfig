@@ -460,9 +460,10 @@ const monthLabels = computed(() => {
   position: absolute;
   z-index: 20;
   box-sizing: border-box;
+  /* 宽度跟着内容走：模型名 + 输入/输出/缓存必须同一行，不能因为固定 320px 折行 */
   width: max-content;
   min-width: 160px;
-  max-width: min(320px, calc(100vw - 48px));
+  max-width: calc(100vw - 16px);
   padding: 8px 10px;
   border-radius: var(--td-radius-medium, 6px);
   color: #fff;
@@ -488,6 +489,7 @@ const monthLabels = computed(() => {
   margin-bottom: 6px;
   padding-bottom: 4px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  white-space: nowrap;
 }
 
 .tip-date {
@@ -506,6 +508,7 @@ const monthLabels = computed(() => {
   gap: 16px;
   font-size: 12px;
   line-height: 1.8;
+  white-space: nowrap;
 }
 
 /* 按 agent 分组：组间细分隔线，组内模型行缩进 */
@@ -522,6 +525,7 @@ const monthLabels = computed(() => {
   font-size: 12px;
   font-weight: 600;
   line-height: 1.8;
+  white-space: nowrap;
 }
 
 .tip-agent {
@@ -538,11 +542,17 @@ const monthLabels = computed(() => {
   padding-left: 10px;
 }
 
+/* 模型名在窗口极窄时可以让位并省略，明细始终整行显示 */
 .tip-name {
   opacity: 0.7;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .tip-detail {
   opacity: 0.9;
+  flex: 0 0 auto;
 }
 </style>

@@ -53,8 +53,14 @@ const eq = (a, b, name) => ok(JSON.stringify(a) === JSON.stringify(b), `${name}�
 // ==================== 1. 适配器与纯函数 ====================
 console.log('1. 适配器与纯函数')
 const providers = subs.getProviders()
-ok(providers.length === 1 && providers[0].id === 'open-design', 'getProviders 目前只暴露 open-design')
-ok(providers[0].loginUrl === 'https://open-design.ai/cloud/dashboard', 'loginUrl 指向用量页面')
+ok(providers.length === 3, 'getProviders 暴露三个服务')
+const openDesignProvider = providers.find((p) => p.id === 'open-design')
+const opencodeGoProvider = providers.find((p) => p.id === 'opencode-go')
+const commandCodeProvider = providers.find((p) => p.id === 'command-code')
+ok(openDesignProvider?.authKind === 'cookie', 'open-design 使用浏览器 Cookie')
+ok(opencodeGoProvider?.authKind === 'apiKey', 'OpenCode Go 使用 API Key')
+ok(commandCodeProvider?.authKind === 'apiKey', 'Command Code 使用 API Key')
+ok(openDesignProvider.loginUrl === 'https://open-design.ai/cloud/dashboard', 'loginUrl 指向用量页面')
 eq(windowKeyOf(18000), 'session', '18000s = 5 小时会话窗口')
 eq(windowKeyOf(604800), 'week', '604800s = 周窗口')
 eq(windowKeyOf(86400), 'd1', '86400s 落 d1')
@@ -97,6 +103,82 @@ eq(
   'a=1; b=2',
   '多段 Cookie 原样保留（不按第一段拆）',
 )
+
+// ==================== 1b. API Key 型用量解析 ====================
+console.log('1b. API Key 型用量解析')
+const { parseOpencodeGoUsage, parseCommandCodeQuota, remainingPercentOf } = subs._internal
+
+const goUsage = parseOpencodeGoUsage({
+  usage: {
+    rolling: { status: 'ok', percent: 37, resetsAt: '2026-08-26T14:12:03.000Z' },
+    weekly: { status: 'ok', percent: '62', resetsAt: '2026-08-31T00:00:00.000Z' },
+    monthly: { status: 'rate-limited', percent: 100, resetsAt: '2026-09-11T00:00:00.000Z' },
+  },
+})
+eq(goUsage.windows.map((w) => w.key), ['session', 'week', 'month'], 'OpenCode Go 三个窗口按 5h/周/月排列')
+eq(goUsage.windows[1].percent, 62, 'percent 兼容字符串数字')
+eq(goUsage.windows[0].resetsAt, '2026-08-26T14:12:03.000Z', '保留重置时间')
+eq(remainingPercentOf(goUsage.windows[0]), 63, '剩余 = 100 - 已用')
+
+const goZero = parseOpencodeGoUsage({
+  usage: {
+    rolling: { status: 'ok', percent: 0, resetsAt: '2026-08-26T15:00:00.000Z' },
+  },
+})
+ok(goZero.windows[0].resetsAt === null, 'percent=0 时丢弃占位重置时间')
+
+let goEmpty = false
+try {
+  parseOpencodeGoUsage({ usage: { rolling: { status: 'ok' } } })
+} catch (e) {
+  goEmpty = e.code === 'empty'
+}
+ok(goEmpty, 'OpenCode Go 响应形态不认识时报 empty')
+
+const ccQuota = parseCommandCodeQuota(
+  {
+    credits: {
+      planId: 'provider',
+      monthlyCredits: 12.5,
+      purchasedCredits: 3.0,
+      freeCredits: 0.5,
+      windowLimits: {
+        limited: true,
+        fiveHour: { used: 4.0, cap: 14.0, resetAt: '2026-09-12T18:00:00.000Z' },
+        weekly: { used: 12.0, cap: 40.0, resetAt: '2026-09-16T00:00:00.000Z' },
+      },
+    },
+  },
+  {
+    data: {
+      planId: 'goat',
+      status: 'active',
+      currentPeriodStart: '2026-09-01T00:00:00.000Z',
+      currentPeriodEnd: '2026-10-01T00:00:00.000Z',
+    },
+  },
+  { totalCost: 7.0 },
+)
+eq(ccQuota.plan, 'goat', 'Command Code 套餐取订阅响应')
+eq(ccQuota.windows.map((w) => w.key), ['session', 'week', 'month'], 'Command Code 三个窗口')
+ok(Math.abs(ccQuota.windows[0].percent - (4 / 14) * 100) < 1e-9, '5 小时窗口按 used/cap 计算')
+ok(Math.abs(ccQuota.windows[2].percent - (7 / 23) * 100) < 1e-9, '月窗口按本期已花/总池计算')
+eq(ccQuota.periodEnd, '2026-10-01T00:00:00.000Z', '周期结束时间透传')
+
+const ccPayg = parseCommandCodeQuota(
+  {
+    credits: {
+      planId: 'provider',
+      monthlyCredits: 0,
+      purchasedCredits: 18.25,
+      freeCredits: 0,
+      windowLimits: { limited: false },
+    },
+  },
+  null,
+  { totalCost: 0 },
+)
+eq(ccPayg.windows.map((w) => w.key), ['month'], '按量付费只有月窗口')
 
 // ==================== 2. 存储与脱敏 ====================
 console.log('2. 存储与脱敏')
@@ -175,6 +257,93 @@ const afterDelete = subs.deleteSubscription('s3')
 eq(afterDelete.length, 2, '删除后剩两条')
 eq(readDoc().length, 2, '删除已落库')
 eq(subs.getSubscriptionsTray().length, 2, '托盘同步减少')
+
+// ==================== 4b. API Key 条目脱敏与托盘 ====================
+console.log('4b. API Key 条目')
+const kept = readDoc()
+writeDoc([
+  {
+    id: 'k1',
+    provider: 'opencode-go',
+    label: 'Go',
+    credential: 'encrypted-api-key',
+    credentialSource: 'manual',
+    snapshot: {
+      plan: '',
+      windows: [{ key: 'session', percent: 37, resetsAt: null }],
+    },
+    lastError: '',
+    lastErrorAt: 0,
+    cookieExpired: false,
+    updatedAt: Date.now(),
+  },
+])
+const keyList = subs.getSubscriptions()
+eq(keyList[0].authKind, 'apiKey', 'authKind 透传到渲染层')
+ok(!('credential' in keyList[0]) && !('apiKey' in keyList[0]), '对外结构不含 API Key 原文')
+ok(keyList[0].hasCredential === true, 'hasCredential 标记已保存')
+eq(subs.getSubscriptionsTray()[0].windows[0].percent, 63, '托盘按 100 - 已用百分比显示剩余')
+writeDoc(kept)
+
+// ==================== 4c. 通用配置自动关联 ====================
+console.log('4c. 通用配置自动关联')
+const { adapterForCommonProvider, readDocState, SOURCE_COMMON } = subs._internal
+
+eq(adapterForCommonProvider({ baseUrl: 'https://api.commandcode.ai/provider/v1' })?.id, 'command-code', 'Command Code 供应商按域名识别')
+eq(adapterForCommonProvider({ baseUrl: 'api.commandcode.ai/provider/v1' })?.id, 'command-code', '缺协议头也能识别')
+eq(adapterForCommonProvider({ baseUrl: 'https://opencode.ai/zen/go' })?.id, 'opencode-go', 'OpenCode Go 供应商按 /zen/go 识别')
+eq(adapterForCommonProvider({ baseUrl: 'https://opencode.ai/zen/go/v1' })?.id, 'opencode-go', 'OpenCode Go 带版本段也能识别')
+eq(adapterForCommonProvider({ baseUrl: 'https://api.anthropic.com' }), null, '其它供应商不关联')
+eq(adapterForCommonProvider({ baseUrl: '' }), null, '空 baseUrl 不关联')
+
+// 通用供应商主数据：apiKey 明文时 crypto.decrypt 原样返回，测试里不必真加密
+const PROVIDERS_DOC = 'ccconfig_common_providers'
+const setCommonProviders = (providers) =>
+  store.set(PROVIDERS_DOC, { _id: PROVIDERS_DOC, data: { providers } })
+
+setCommonProviders([
+  { name: '我的 Command Code', baseUrl: 'https://api.commandcode.ai/provider/v1', apiKey: 'sk-cc' },
+  { name: 'OpenCode Go', baseUrl: 'https://opencode.ai/zen/go/v1', apiKey: 'sk-go' },
+  { name: 'Anthropic', baseUrl: 'https://api.anthropic.com', apiKey: 'sk-ant' },
+])
+const linkedItems = subs.getSubscriptions().filter((i) => i.credentialSource === SOURCE_COMMON)
+eq(linkedItems.length, 2, '两个命中域名的供应商各生成一条订阅')
+eq(linkedItems.map((i) => i.provider).sort(), ['command-code', 'opencode-go'], '按供应商类型关联到对应适配器')
+const ccItem = linkedItems.find((i) => i.provider === 'command-code')
+eq(ccItem.commonProvider, '我的 Command Code', '记下来源的通用供应商名')
+eq(ccItem.label, '我的 Command Code', '备注名默认用通用供应商名')
+ok(ccItem.hasCredential === true, '自动条目标记为已有凭证（Key 在通用里）')
+ok(!('credential' in ccItem), '自动条目也不返回 Key 原文')
+eq(readDocState().items.filter((i) => i.credentialSource === SOURCE_COMMON).length, 2, '自动条目已落库')
+
+// 读两次不能重复插入
+subs.getSubscriptions()
+eq(readDocState().items.filter((i) => i.credentialSource === SOURCE_COMMON).length, 2, '重复读列表不重复插入')
+
+// 通用里清空 Key / 删掉供应商 → 自动条目一起收掉
+setCommonProviders([{ name: 'OpenCode Go', baseUrl: 'https://opencode.ai/zen/go/v1', apiKey: 'sk-go' }])
+const afterUnlink = subs.getSubscriptions()
+eq(afterUnlink.filter((i) => i.credentialSource === SOURCE_COMMON).map((i) => i.provider), ['opencode-go'], '通用里删掉的供应商自动条目消失')
+eq(afterUnlink.filter((i) => i.provider === 'command-code').length, 0, 'Command Code 条目已收起')
+
+setCommonProviders([{ name: 'OpenCode Go', baseUrl: 'https://opencode.ai/zen/go/v1', apiKey: '' }])
+eq(subs.getSubscriptions().filter((i) => i.credentialSource === SOURCE_COMMON).length, 0, '通用里没填 Key 不生成订阅')
+
+// 用户删掉自动条目后不能被下一次读列表重新插回来
+setCommonProviders([{ name: 'OpenCode Go', baseUrl: 'https://opencode.ai/zen/go/v1', apiKey: 'sk-go' }])
+const autoGo = subs.getSubscriptions().find((i) => i.credentialSource === SOURCE_COMMON)
+subs.deleteSubscription(autoGo.id)
+eq(subs.getSubscriptions().filter((i) => i.credentialSource === SOURCE_COMMON).length, 0, '删掉的自动条目不会复活')
+eq(readDocState().dismissed.length, 1, '删除记号已落库')
+// 通用里删掉再重新配置 → 记号失效，自动条目应该回来
+setCommonProviders([])
+subs.getSubscriptions()
+eq(readDocState().dismissed.length, 0, '供应商移除后删除记号一并清理')
+setCommonProviders([{ name: 'OpenCode Go', baseUrl: 'https://opencode.ai/zen/go/v1', apiKey: 'sk-go' }])
+eq(subs.getSubscriptions().filter((i) => i.credentialSource === SOURCE_COMMON).length, 1, '重新配置后自动条目恢复')
+// 收尾：清掉通用档与自动条目，后面的用例只看用户自己的订阅
+setCommonProviders([])
+subs.getSubscriptions()
 
 // ==================== 5. 名称修改不联网 ====================
 console.log('5. 名称修改')

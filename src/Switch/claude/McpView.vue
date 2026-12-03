@@ -61,7 +61,6 @@ const handleSaveMcp = ({ mode, name, config }) => {
 // 工具查看相关
 const showToolDrawer = ref(false);
 const toolServerName = ref("");
-const toolServerConfig = ref(null);
 
 // 加载 MCP 服务器列表
 const loadMcpServers = () => {
@@ -150,28 +149,12 @@ const deleteMcpServer = (server) => {
   }
 };
 
-// 在卡片上显示的配置摘要
-const getConfigSummary = (config) => {
-  const parts = [];
-  if (config.command) {
-    parts.push(`cmd: ${config.command}`);
-  }
-  if (config.url) {
-    parts.push(`url: ${config.url}`);
-  }
-  if (config.args?.length) {
-    parts.push(`args: ${t("common.countItems", { count: config.args.length })}`);
-  }
-  return parts.join(" | ");
-};
-
 // 打开工具查看抽屉（探活与展示逻辑在通用组件 McpToolDrawer 内）
 const openToolDrawer = (server) => {
   if (!server.enabled) {
     return MessagePlugin.warning(t("claude.mcpView.enableBeforeTools"));
   }
   toolServerName.value = server.name;
-  toolServerConfig.value = server.config;
   showToolDrawer.value = true;
 };
 
@@ -262,7 +245,7 @@ onMounted(() => {
         <template #body>
           <div class="mcp-info-row">
             <div class="info-item config-summary">
-              {{ getConfigSummary(server.config) || t('claude.mcpView.noDetailConfig') }}
+              {{ server.config.command ? `cmd: ${server.config.command}` : server.config.url ? `url: ${server.config.url}` : t('claude.mcpView.noDetailConfig') }}
             </div>
             <div v-if="mcpUsage[server.name]" class="mcp-stats">
               <Tag size="small" variant="light" theme="primary">{{ t('claude.usageCount', { count: mcpUsage[server.name].usageCount }) }}</Tag>
@@ -280,8 +263,8 @@ onMounted(() => {
 
     <McpToolDrawer
       v-model:visible="showToolDrawer"
+      scope="claude"
       :server-name="toolServerName"
-      :config="toolServerConfig"
     />
   </div>
 </template>

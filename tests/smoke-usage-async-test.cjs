@@ -6,6 +6,9 @@ const fs = require('node:fs')
 const path = require('node:path')
 const os = require('node:os')
 
+const transport = process.env.CCCONFIG_USAGE_WORKER_TRANSPORT === 'child' ? 'child-process' : 'worker-thread'
+console.log(`统计 transport: ${transport}`)
+
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'usage-async-test-'))
 process.env.DSH_HOME = tmp
 process.env.MINIMAX_DATA_DIR = tmp

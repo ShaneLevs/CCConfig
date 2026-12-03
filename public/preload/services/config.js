@@ -36,7 +36,8 @@ const writeClaudeSettings = (settings) => {
   try {
     const dir = path.dirname(CLAUDE_SETTINGS_PATH)
     if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true })
-    fs.writeFileSync(CLAUDE_SETTINGS_PATH, JSON.stringify(settings, null, 2), { encoding: 'utf-8' })
+    fs.writeFileSync(CLAUDE_SETTINGS_PATH, JSON.stringify(settings, null, 2), { encoding: 'utf-8', mode: 0o600 })
+    try { fs.chmodSync(CLAUDE_SETTINGS_PATH, 0o600) } catch (e) { /* Windows 忽略 */ }
     _claudeSettingsCache = { data: settings, mtime: fs.statSync(CLAUDE_SETTINGS_PATH).mtimeMs }
     return true
   } catch (error) {

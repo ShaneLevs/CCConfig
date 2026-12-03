@@ -108,14 +108,12 @@ const deleteServer = (server) => {
 
 const showToolDrawer = ref(false);
 const toolServerName = ref("");
-const toolServerConfig = ref(null);
 const openToolDrawer = (server) => {
   if (!server.enabled) {
     MessagePlugin.warning(t("cline.mcp.enableBeforeTools"));
     return;
   }
   toolServerName.value = server.name;
-  toolServerConfig.value = genericConfig(server);
   showToolDrawer.value = true;
 };
 
@@ -207,6 +205,6 @@ onMounted(refresh);
 
     <McpServerDialog ref="dialogRef" @save="handleSave" />
 
-    <McpToolDrawer v-model:visible="showToolDrawer" :server-name="toolServerName" :config="toolServerConfig" />
+    <McpToolDrawer v-model:visible="showToolDrawer" scope="cline" :server-name="toolServerName" />
   </div>
 </template>

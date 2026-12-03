@@ -55,9 +55,10 @@
   padding: 60px 0;
 }
 
+/* minmax(0, 1fr)：长标签不会把网格列撑宽（默认 min-content 会让卡片溢出） */
 .subs-list {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
 
@@ -71,6 +72,8 @@
   border: 1px solid var(--td-component-stroke);
 }
 
+/* 卡片头：备注名占满剩余宽度，操作按钮右对齐、不换行；
+   标签放到下一行，标签再多也不会挤压按钮 */
 .subs-card-head {
   display: flex;
   justify-content: space-between;
@@ -78,22 +81,28 @@
   gap: 8px;
 }
 
-.subs-card-title {
+.subs-card-actions {
+  flex: none;
+  white-space: nowrap;
+}
+
+.subs-card-tags {
   display: flex;
   align-items: center;
   gap: 6px;
-  min-width: 0;
   flex-wrap: wrap;
+  margin-top: -2px;
 }
 
 .subs-name {
+  flex: 1;
+  min-width: 0;
   font-size: 14px;
   font-weight: 600;
   color: var(--td-text-color-primary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  max-width: 180px;
 }
 
 .subs-meta {

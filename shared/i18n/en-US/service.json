@@ -156,7 +156,8 @@
       "resetInDays": "resets in {n} d",
       "window": {
         "session": "5-hour",
-        "week": "Weekly"
+        "week": "Weekly",
+        "month": "Monthly"
       },
       "pickDirTitle": "Choose browser data folder",
       "pickDirConfirm": "Use this folder",

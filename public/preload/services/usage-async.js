@@ -2,15 +2,17 @@
 // - worker 文件随 preload 源码一起发布为 services/usage-worker.js；
 // - 主线程预读 worker 需要的 DB 文档（各 agent 历史档 / Claude 热力图）作为种子传入，
 //   worker 内 db.get 命中种子、db.put 收集写队列，任务结束后主线程重放真实写库；
-// - worker 不可用（线程创建失败 / 超时 / 报错）时只向调用方报错，绝不再回退到
-//   同步全量解析。统计页会保留已经展示的历史数据，避免一次后台线程异常把
-//   JSONL / SQLite / zstd 的全部解析工作重新压回 UI 主线程。
+// - 不支持 worker_threads 的 Electron/V8 宿主自动改用 Node 子进程跑同一 worker；
+// - 后台进程超时 / 报错时只向调用方报错，绝不再回退到同步全量解析。统计页会
+//   保留已经展示的历史数据，避免异常把 JSONL / SQLite / zstd 的解析压回 UI 主线程。
 //
 // 注意：主线程侧 window.utools 是真实环境；本模块只处理 agent usage 统计相关入口。
 
 const fs = require('node:fs')
 const db = require('./db')
 const { Worker } = require("node:worker_threads");
+const { fork } = require("node:child_process");
+const { EventEmitter } = require("node:events");
 const path = require("node:path");
 
 // 与 usage.js 的 AGENT_USAGE_IDS 保持一致：通用统计任务需要一次读取全部 agent 历史档
@@ -35,6 +37,7 @@ const TASK_TIMEOUT_MS = 120_000;
 
 let _worker = null;
 let _seq = 0;
+let _workerThreadsUnsupported = false;
 // taskId -> { resolve, reject, timer }
 const _pending = new Map();
 
@@ -45,9 +48,57 @@ const workerPath = () => {
   return fs.existsSync(direct) ? direct : path.join(__dirname, "services", "usage-worker.js");
 };
 
+// 部分 Electron 宿主（目前 uTools）裁剪了 V8 worker 平台：require 正常，但
+// new Worker() 会抛 "V8 platform ... does not support creating Workers"。
+// 回退到宿主自带的 Electron Node 子进程，仍由独立进程跑重解析并通过 IPC 通信。
+const createChildProcessRunner = () => {
+  const child = fork(workerPath(), [], {
+    execPath: process.execPath,
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
+    stdio: ["ignore", "ignore", "ignore", "ipc"],
+    windowsHide: true,
+  });
+  const runner = new EventEmitter();
+  runner.__kind = "child";
+  runner.__dead = false;
+  runner.postMessage = (msg) => {
+    if (!child.connected) throw new Error("统计子进程 IPC 已关闭");
+    child.send(msg);
+  };
+  runner.terminate = () => {
+    try { child.kill(); } catch { /* ignore */ }
+    return Promise.resolve();
+  };
+  child.on("message", (msg) => runner.emit("message", msg));
+  child.once("error", (error) => {
+    runner.__dead = true;
+    runner.emit("error", error);
+  });
+  child.once("exit", (code, signal) => {
+    runner.__dead = true;
+    runner.emit("exit", code, signal);
+  });
+  return runner;
+};
+
+const createWorkerRunner = () => {
+  if (process.env.CCCONFIG_USAGE_WORKER_TRANSPORT === "child") {
+    return createChildProcessRunner();
+  }
+  if (!_workerThreadsUnsupported) {
+    try {
+      return new Worker(workerPath());
+    } catch (e) {
+      _workerThreadsUnsupported = true;
+      console.warn("[usage-async] 宿主不支持 worker_threads，改用 Node 子进程:", e.message);
+    }
+  }
+  return createChildProcessRunner();
+};
+
 const ensureWorker = () => {
   if (_worker && !_worker.__dead) return _worker;
-  const w = new Worker(workerPath());
+  const w = createWorkerRunner();
   w.__dead = false;
   w.__busy = false;
   w.on("message", (msg) => {
@@ -81,13 +132,14 @@ const ensureWorker = () => {
   w.on("exit", (code) => {
     w.__dead = true;
     if (_worker === w) _worker = null;
-    if (code !== 0) {
-      for (const [, entry] of _pending) {
-        clearTimeout(entry.timer);
-        entry.reject(new Error(`worker 异常退出（code=${code}）`));
-      }
-      _pending.clear();
+    // worker / 子进程退出后，排队消息已不可能送达；清掉队列，避免下一个
+    // transport 误接收上一轮遗留任务。
+    _queue.length = 0;
+    for (const [, entry] of _pending) {
+      clearTimeout(entry.timer);
+      entry.reject(new Error(`统计进程意外退出（code=${code}）`));
     }
+    _pending.clear();
   });
   _worker = w;
   return w;

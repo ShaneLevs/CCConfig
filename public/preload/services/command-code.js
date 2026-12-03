@@ -730,6 +730,12 @@ const getCommandCodeMcpServers = () => {
     .sort((a, b) => a.name.localeCompare(b.name))
 }
 
+const getCommandCodeMcpServer = (name) => {
+  const serverName = String(name || '').trim()
+  const raw = readMcpDoc().mcpServers[serverName]
+  return isPlainObject(raw) ? normalizeMcpServer(serverName, raw) : null
+}
+
 // 供 MCP 卡片「查看工具」复用：映射成通用 config 形状（type: http | stdio）
 const getCommandCodeMcpConfigFor = (server) => {
   if (!server) return null
@@ -1613,7 +1619,7 @@ module.exports = {
   getCommandCodeDefaultModel, setCommandCodeDefaultModel,
   upsertCommandCodeProvider, upsertCommandCodeModel,
   // MCP
-  getCommandCodeMcpServers, setCommandCodeMcpServer, setCommandCodeMcpEnabled,
+  getCommandCodeMcpServers, getCommandCodeMcpServer, setCommandCodeMcpServer, setCommandCodeMcpEnabled,
   deleteCommandCodeMcpServer, getCommandCodeMcpConfigFor,
   // Skill
   getCommandCodeSkills, setCommandCodeSkillEnabled, deleteCommandCodeSkill, getCommandCodeSkillsDir,

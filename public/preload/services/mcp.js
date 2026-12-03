@@ -1,6 +1,8 @@
 const db = require('./db')
+const path = require('node:path')
 const { getNativeId, getMcpServers, upsertMcpServer, deleteMcpServer } = require('./config')
 const { t } = require('./i18n')
+const netGuard = require('./net-guard')
 
 // MCP SDK
 let _mcpClient, _mcpStdio, _mcpStreamableHttp, _mcpSSE
@@ -13,24 +15,76 @@ try {
   console.warn('MCP SDK not available, tool discovery will be disabled:', e.message)
 }
 
-// 从登录 shell 获取完整环境变量
-const _getShellEnv = () => {
-  try {
-    const shell = process.env.SHELL || '/bin/zsh'
-    const result = require('node:child_process').execFileSync(
-      shell,
-      ['-l', '-c', 'env'],
-      { encoding: 'utf-8', timeout: 5000, stdio: ['pipe', 'pipe', 'pipe'] }
-    )
-    const env = { ...process.env }
-    for (const line of result.split('\n')) {
-      const idx = line.indexOf('=')
-      if (idx > 0) env[line.slice(0, idx)] = line.slice(idx + 1)
-    }
-    return env
-  } catch (e) {
-    return process.env
+const MCP_SCOPES = new Set(['claude', 'common', 'opencode', 'grok', 'cline', 'commandcode'])
+
+const asObject = (value) =>
+  value && typeof value === 'object' && !Array.isArray(value) ? value : null
+
+const guardedMcpFetch = (input, init = {}) => netGuard.guardedFetch(input, {
+  ...init,
+  redirect: 'manual',
+})
+
+const isAllowedMcpCommand = (command) => {
+  const value = String(command || '').trim()
+  if (!value || /[;&|`$<>\r\n]/.test(value)) return false
+  if (/^~[\\/]/.test(value)) return true
+  if (/[/\\]/.test(value)) return path.isAbsolute(value) || /^[A-Za-z]:[\\/]/.test(value)
+  return /^[A-Za-z0-9._-]+$/.test(value)
+}
+
+// 只继承 SDK 认可的安全基础变量，再叠加该服务器显式配置的 env。
+// 不执行登录 shell，也不把整个进程环境（含 API Key）传给子进程。
+const _getMcpEnv = (ownEnv) => {
+  const { getDefaultEnvironment } = _mcpStdio || {}
+  const env = typeof getDefaultEnvironment === 'function'
+    ? { ...getDefaultEnvironment() }
+    : {}
+  for (const [key, value] of Object.entries(asObject(ownEnv) || {})) {
+    if (key && value != null) env[String(key)] = String(value)
   }
+  return env
+}
+
+const getStoredMcpConfig = (scope, name) => {
+  const serverName = String(name || '').trim()
+  if (!serverName || !MCP_SCOPES.has(scope)) throw new Error(t('service.mcp.notFound'))
+
+  if (scope === 'claude') return asObject(getMcpServers()[serverName])
+  if (scope === 'common') {
+    const { getCommonMcpServers } = require('./common')
+    return asObject(getCommonMcpServers()[serverName])
+  }
+  if (scope === 'opencode') {
+    const opencode = require('./opencode')
+    const raw = asObject(opencode.getOpencodeMcpServer(serverName))
+    if (!raw) return null
+    if (raw.type === 'remote' || (!raw.type && raw.url)) {
+      return { type: 'http', url: raw.url, headers: raw.headers }
+    }
+    const command = Array.isArray(raw.command)
+      ? raw.command.map(String)
+      : String(raw.command || '').trim().split(/\s+/).filter(Boolean)
+    return {
+      type: 'stdio',
+      command: command[0] || '',
+      args: command.slice(1),
+      env: raw.environment || raw.env,
+    }
+  }
+  if (scope === 'grok') {
+    const grok = require('./grok')
+    const raw = grok.getGrokMcpServer(serverName)
+    return raw ? grok.toGenericMcpConfig(raw) : null
+  }
+  if (scope === 'cline') {
+    const cline = require('./cline')
+    const raw = cline.getClineMcpServer(serverName)
+    return raw ? cline.toGenericClineMcp(raw) : null
+  }
+  const commandCode = require('./command-code')
+  const raw = commandCode.getCommandCodeMcpServer(serverName)
+  return raw ? commandCode.getCommandCodeMcpConfigFor(raw) : null
 }
 
 const getDisabledMcpServers = () => {
@@ -123,28 +177,41 @@ const getAllMcpServersWithStatus = () => {
 
 const _tryConnectHttp = async (client, config) => {
   const { StreamableHTTPClientTransport } = _mcpStreamableHttp
-  const transportOptions = config.headers
-    ? { requestInit: { headers: config.headers } }
-    : undefined
-  const transport = new StreamableHTTPClientTransport(new URL(config.url), transportOptions)
+  const transport = new StreamableHTTPClientTransport(netGuard.assertSafeUrl(config.url), {
+    requestInit: config.headers ? { headers: config.headers } : undefined,
+    fetch: guardedMcpFetch,
+  })
   await client.connect(transport)
 }
 
 const _tryConnectSSE = async (client, config) => {
   const { SSEClientTransport } = _mcpSSE
-  const transportOptions = config.headers
-    ? { requestInit: { headers: config.headers } }
-    : undefined
-  const transport = new SSEClientTransport(new URL(config.url), transportOptions)
+  const transport = new SSEClientTransport(netGuard.assertSafeUrl(config.url), {
+    requestInit: config.headers ? { headers: config.headers } : undefined,
+    fetch: guardedMcpFetch,
+  })
   await client.connect(transport)
 }
 
-const getMcpServerTools = async (config) => {
+const getMcpServerTools = async (request) => {
   if (!_mcpClient) {
     return { success: false, error: t('service.mcp.sdkMissing') }
   }
+  const input = asObject(request)
+  if (!input || input.config !== undefined) {
+    return { success: false, error: t('service.mcp.notFound') }
+  }
+  const keys = Object.keys(input)
+  const scope = String(input.scope || '')
+  const name = String(input.name || '').trim()
+  if (!MCP_SCOPES.has(scope) || !name || keys.some((key) => key !== 'scope' && key !== 'name')) {
+    return { success: false, error: t('service.mcp.notFound') }
+  }
   let client = null
   try {
+    const config = getStoredMcpConfig(scope, name)
+    if (!config) return { success: false, error: t('service.mcp.notFound') }
+
     const { Client } = _mcpClient
     client = new Client({ name: 'ccconfig', version: '1.0.0' })
 
@@ -157,15 +224,19 @@ const getMcpServerTools = async (config) => {
           client = new Client({ name: 'ccconfig', version: '1.0.0' })
           await _tryConnectSSE(client, config)
         } catch (sseError) {
-          throw new Error(t('service.mcp.connectFailed'))
+          const cause = sseError || httpError
+          throw new Error(cause?.message || t('service.mcp.connectFailed'))
         }
       }
     } else {
+      if (!isAllowedMcpCommand(config.command)) {
+        return { success: false, error: t('service.mcp.notFound') }
+      }
       const { StdioClientTransport } = _mcpStdio
       const transport = new StdioClientTransport({
-        command: config.command,
-        args: config.args || [],
-        env: { ..._getShellEnv(), ...(config.env || {}) }
+        command: String(config.command),
+        args: (Array.isArray(config.args) ? config.args : []).map(String),
+        env: _getMcpEnv(config.env),
       })
       await client.connect(transport)
     }

@@ -53,7 +53,6 @@ const handleSaveMcp = ({ mode, name, config }) => {
 // 工具抽屉
 const showToolDrawer = ref(false);
 const toolServerName = ref('');
-const toolServerConfig = ref(null);
 
 const loadServers = () => {
   try {
@@ -214,7 +213,6 @@ const getConfigSummary = (config) => {
 // 查看工具：探活与展示逻辑在通用组件 McpToolDrawer 内（用生效配置）
 const openToolDrawer = (item) => {
   toolServerName.value = item.name;
-  toolServerConfig.value = item.config;
   showToolDrawer.value = true;
 };
 
@@ -306,8 +304,8 @@ onMounted(() => {
 
     <McpToolDrawer
       v-model:visible="showToolDrawer"
+      scope="common"
       :server-name="toolServerName"
-      :config="toolServerConfig"
     />
 
     <!-- 本地 MCP 存放位置设置：预置多选 + 自定义路径（多选 = 写入时同步到全部文件） -->

@@ -2,7 +2,7 @@
 //
 // 覆盖两件事：
 //   1. DB 文档 ID 前缀 `ccswitch_*` → `ccconfig_*`（配置、供应商主数据、MCP、统计、语言、外观…）
-//   2. AES 密文换盐：旧格式 `<iv>:<ct>` 重加密为 `v2:<iv>:<ct>`（API Key 等）
+//   2. AES 密文升级：旧格式 / v2 固定盐密文 → v3 本机随机密钥密文（API Key / Cookie）
 //
 // 幂等：只处理「仍带旧前缀」的文档 / 「仍是旧格式」的密文，跑完再跑无事可做。
 // 失败不阻断启动：异常只记日志，下次启动重试（旧档不删，数据不会丢）。
@@ -17,6 +17,7 @@ const legacy = require('./legacy')
 const NEW_PREFIX = 'ccconfig_' // 新文档 ID 前缀
 const CONFIG_DOC_PREFIX = 'ccconfig_config_' // 配置类文档（claude 配置 / dispatch 下发档），.key 为 AES 密文
 const PROVIDERS_DOC_ID = 'ccconfig_common_providers' // 供应商主数据档，providers[].apiKey 为 AES 密文
+const SUBSCRIPTIONS_PREFIX = 'ccconfig_subscriptions_'
 
 const db = () => require('./db')
 
@@ -86,7 +87,9 @@ const migrateCiphertexts = () => {
   for (const doc of db().allDocs() || []) {
     if (!doc || typeof doc._id !== 'string') continue
     if (!doc._id.startsWith(CONFIG_DOC_PREFIX)) continue
-    const plain = crypto.isLegacyCiphertext(doc.key) ? crypto.reencrypt(doc.key) : null
+    const plain = (crypto.isLegacyCiphertext(doc.key) || String(doc.key || '').startsWith('v2:'))
+      ? crypto.reencrypt(doc.key)
+      : null
     if (plain === null || plain === doc.key) continue
     if (reencryptDoc(doc._id, (d) => { d.key = plain; return true })) migrated += 1
   }
@@ -95,7 +98,7 @@ const migrateCiphertexts = () => {
   if (providersDoc && Array.isArray(providersDoc.providers)) {
     let touched = false
     const providers = providersDoc.providers.map((p) => {
-      if (!p || !crypto.isLegacyCiphertext(p.apiKey)) return p
+      if (!p || (!crypto.isLegacyCiphertext(p.apiKey) && !String(p.apiKey || '').startsWith('v2:'))) return p
       const plain = crypto.reencrypt(p.apiKey)
       if (plain === p.apiKey) return p
       touched = true
@@ -104,6 +107,20 @@ const migrateCiphertexts = () => {
     if (touched && reencryptDoc(PROVIDERS_DOC_ID, (d) => { d.providers = providers; return true })) {
       migrated += touched ? 1 : 0
     }
+  }
+  // 订阅 Cookie：ccconfig_subscriptions_<nativeId>[].cookie
+  for (const doc of db().allDocs() || []) {
+    if (!doc || typeof doc._id !== 'string' || !doc._id.startsWith(SUBSCRIPTIONS_PREFIX)) continue
+    if (!Array.isArray(doc.items)) continue
+    let touched = false
+    const items = doc.items.map((item) => {
+      if (!item || (!crypto.isLegacyCiphertext(item.cookie) && !String(item.cookie || '').startsWith('v2:'))) return item
+      const plain = crypto.reencrypt(item.cookie)
+      if (plain === item.cookie) return item
+      touched = true
+      return { ...item, cookie: plain }
+    })
+    if (touched && reencryptDoc(doc._id, (d) => { d.items = items; return true })) migrated += 1
   }
   return migrated
 }
@@ -119,6 +136,11 @@ let _done = false
  */
 const migrateLegacyData = () => {
   if (_done) return { docIds: 0, ciphertexts: 0, skipped: true }
+  try {
+    crypto.ensureCurrentKey()
+  } catch (e) {
+    console.error('[db-migrate] 初始化本机密钥失败', e)
+  }
   _done = true
   let docIds = 0
   let ciphertexts = 0

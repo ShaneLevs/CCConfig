@@ -30,7 +30,7 @@ docs/         # 架构文档
 | 旧名字面量 | 位置 | 为什么要留着 |
 |---|---|---|
 | DB 文档 ID 前缀 `ccswitch_*` | `public/preload/services/legacy.js` | 由 `db-migrate.js` 启动时整批改名为 `ccconfig_*`，常量仅用于扫描 |
-| AES 加密盐 `ccswitch-encryption-key` | 同上（`crypto.js` 使用） | 旧密文必须用旧盐才能解开 |
+| 旧 AES 加密盐 `ccswitch-encryption-key` / `ccconfig-encryption-key` | `legacy.js`（`crypto.js` 兼容读取） | 仅用于解开并迁移上一代密文；新写入使用本机随机密钥 |
 | `由 CCSwitch 生成`（codex 条目标记） | 同上（`codex.js` 使用） | 识别改名前的 `~/.codex/models.json` 条目 |
 | 导出文件 `app: 'ccswitch'` | 同上（`config.js` 使用） | 导入旧导出文件时归一为新值 |
 | 网关响应头 `x-ccswitch-left-out` | 同上（`autoroute.js` 使用） | 新旧头同时补发，外部脚本不断 |
@@ -39,7 +39,7 @@ docs/         # 架构文档
 | `CCSWITCH_DATA_DIR` | `public/preload/services/legacy.js`（`local-db.js` 读取） | 同上 |
 | nativeId 哈希种子 `ccswitch-desktop`、旧文档 `ccswitch_runtime_id` | `public/preload/services/legacy.js`（`local-db.js` 使用） | **绝不能改**：变了会重算出新的 nativeId，`_<nativeId>` 文档全部孤儿化 |
 
-迁移只做两件事：文档 ID 前缀改名 + 旧格式密文换盐重加密（`<iv>:<ct>` → `v2:<iv>:<ct>`）。密文带版本前缀而不是「先试新盐、失败再试旧盐」：AES-CBC 用错钥匙解密有约 1/256 概率填充合法，会静默返回乱码。幂等、失败保留旧档下次重试。冒烟测试：`node tests/smoke-db-migrate-test.cjs`。
+迁移处理文档 ID 前缀改名和密文升级：旧格式 `<iv>:<ct>` 与固定盐 `v2:<iv>:<ct>` 都迁移为 `v3:<iv>:<ct>`。`v3` 的 32 字节密钥随机生成在本机 `~/.ccconfig/crypto.key`（0600，不进入同步库）；密文带版本前缀而不是「逐把钥匙试解」：AES-CBC 用错钥匙解密有约 1/256 概率填充合法，会静默返回乱码。迁移幂等，失败保留旧档下次重试。冒烟测试：`node tests/smoke-db-migrate-test.cjs`。
 
 ### 共享本地数据库（uTools + 桌面版）
 
@@ -52,12 +52,14 @@ uTools 版与桌面版共用 `~/.ccconfig/db`：uTools preload 与桌面 sidecar
 - 设备 ID：`local-db.getNativeId()` 统一用 `sha256(hostname|首个非回环 MAC|ccswitch-desktop)`，缓存在 `ccconfig_runtime_id`；uTools 与桌面端算出的值一致，`_<nativeId>` 文档指向同一批数据。
 - 首次切换：uTools 装载 preload 时由 `public/preload/services/db-import.js` 把宿主 DB 全量导入本地库（`ccconfig_utools_import_v1` 标记带逻辑版本，幂等）。宿主文档 ID 里的 uTools nativeId 会替换为共享 nativeId，文档内 `nativeId` 字段同步改写；统计类文档（`ccconfig_agent_usage_*` / `ccconfig_heatmap_*`）按天合并，同一 agent 同一天取 `tokens` 较大的记录，本地较新但天数更少时补齐 uTools 的历史日期；其余文档按 `updatedAt` 取较新，无时间戳保留本地。宿主旧库不删除，便于回退旧版插件。
 - 跨设备同步：共享本地库不参与 uTools 云同步，所以可移植文档由 `public/preload/services/utools-sync.js` 额外镜像回 `utools.db`，由 uTools 的「数据同步」负责推送到其他设备。可移植白名单在 `portable-docs.js`：`ccconfig_common_providers`、`ccconfig_common_mcp`、`extra_field_keys`、`ccconfig_group_order`、`ccconfig_config_*`。统计、缓存、外观、语言、显隐、MCP 本地状态、网关配置等机器档只留本地。
+- 同步脱敏：`portable-sanitize.js` 在镜像前清空供应商 `apiKey`、Claude 配置 `key`、MCP `env` / `headers`（含 `http_headers` 等变体）、供应商及模型请求头、Claude 配置 `extraFields` 与旧布局 `order`，这些内容只留本机库；从云端拉回时若对应值为空，保留本机已有敏感值，避免跨设备更新清空凭据。
 - 同步时机：本地库写入可移植文档时立即镜像到 `utools.db`；preload 装载与每次进入插件时做一次 `host ↔ local ↔ 上次快照` 三向合并。快照存 `ccconfig_utools_sync_state`（`{ ids: { <docId>: { updatedAt, hash } } }`）；没有 `updatedAt` 的文档（`ccconfig_group_order`、`extra_field_keys`）用内容哈希判断是否改过。
 - 云端拉取：`utools.db.replicateStateFromCloud()` 返回 `1` 表示云端还在拉取，此时只做 host → local 单向拉取并每 500ms 轮询（最多 120 次），不推本地、不处理删除；拉取结束后先重跑一次旧库导入（`db-import` 的 `force`），再做完整合并。返回 `null`（未开数据同步）或 `0` 时直接按普通合并处理。
 - 合并规则：两边都有时按快照判断哪边改过，都改过则 `updatedAt` 大的赢（都没有时间戳时本地赢）；只有 host 有且本地无快照或 host 在快照后改过 → 以 host 为准，否则视为本地删除并传到 host；只有 local 有且情况对称。镜像写入遇到 `_rev` 冲突会重读最新 `_rev` 再试一次。桌面 sidecar 没有 `utools.db`，`start()` 直接返回 `false`，不安装写钩子。
 - 旧库导入会跳过其他设备同步进宿主 DB 的机器档：ID 带 `_<nativeId>` 且既不是本机、也不是历史导入来源的文档不搬进本地（`db-import.js` 的 `shouldImport()`）。
 - 桌面 sidecar 的 `desktop/sidecar/utools-shim.js` 只保留路径 / 生命周期等 uTools API，DB 实现委托给 `local-db.js`；`prepare-sidecar.mjs` 会把 `local-db.js` 与 `legacy.js` 一起复制进 sidecar 资源目录。
 - 单测与 usage-worker 不装载 `services.js`，`public/preload/services/db.js` 会自动回退到注入的 `window.utools.db`（内存 mock / worker 写队列 stub）。
+- 统计重解析优先走 `worker_threads`；若 Electron/V8 宿主不支持创建 Worker（uTools 当前会抛 `V8 platform ... does not support creating Workers`），`usage-async.js` 自动改用 `process.execPath + ELECTRON_RUN_AS_NODE` 的 Node 子进程，并复用同一套 IPC、DB 种子与写队列协议，不能退回渲染线程同步解析。
 - 冒烟测试：`node tests/smoke-db-shim-test.cjs`（跨进程持久化、特殊 ID、`allDocs`、写入放大、权限）、`node tests/smoke-db-import-test.cjs`（旧库导入与合并）、`node tests/smoke-shared-db-test.cjs`（preload 端到端）、`node tests/smoke-utools-sync-test.cjs`（可移植文档镜像、三向合并、云端拉取轮询）。
 - 桌面版客户端偏好（目前是 macOS「隐藏 Dock 图标」）存 `~/.ccconfig/client.json`，由 Rust 直接读写；启动时在建主窗口前读取并应用，避免 Dock 图标闪现一下。
 
@@ -67,6 +69,8 @@ uTools 版与桌面版共用 `~/.ccconfig/db`：uTools preload 与桌面 sidecar
 Claude:
   ~/.claude/settings.json  ←→  本地数据库（AES-256-CBC 加密）
   ~/.claude.json 顶层 mcpServers（MCP，官方位置，单一来源，全局生效）←→ 本地数据库（禁用状态）
+  工具查看：页面只传 scope + name；preload 重新读取已保存项，HTTP/SSE 经 assertSafeUrl + safeLookup，
+  stdio 仅继承 SDK 安全环境变量与服务器显式 env，不读取登录 shell 的完整环境。
   ~/.claude/skills/（全局）+ 项目级 .claude/skills/ + 停用目录（skills 同级的 .disabled/）
   ~/.claude/projects/**/*.jsonl  →  使用统计：
       signature = file_count:max_mtime 校验 → DB 缓存命中秒开
@@ -674,7 +678,8 @@ Cookie 来源（public/preload/services/browser-cookies.js）—— 浏览器清
   keychainBlocked 会随 captureCookie 返回给渲染进程 → UI 显示「去 macOS 弹窗里点允许」而不是干巴巴「没找到」。
 
 适配器（public/preload/services/subscriptions.js 的 ADAPTERS）:
-  { id, cookieHosts, cookieNames, loginUrl, apiBase, fetchUsage(cookie) }
+  { id, authKind, loginUrl, fetchUsage(credential) }
+  authKind='cookie' 时 credential 是 Cookie 头；authKind='apiKey' 时 credential 是用户粘贴的 API Key。
   open-design：amr-api.open-design.ai，Cookie __Secure-better-auth.session_token（只发 Cookie + Accept，
       不需 UA/Origin/Referer）
       /api/auth/get-session            → 登录态校验（失效时返回 200 null）
@@ -683,7 +688,28 @@ Cookie 来源（public/preload/services/browser-cookies.js）—— 浏览器清
       /api/v1/workspaces/<ws>/billing/coding-plan-usage → windows[]：
           durationSeconds 18000 = 5 小时窗口，604800 = 周窗口；usedCredits/limitCredits 是**字符串**
           界面直接显示 credits 点数，不换算成美元（creditsPerUsd 只随快照返回）
-  新增站点：加一个 ADAPTERS 条目即可，UI/存储/托盘都不用改
+  opencode-go：用户粘贴 OpenCode Go 的 API Key（不读 ~/.config/opencode），
+      GET https://opencode.ai/zen/go/v1/usage，Authorization: Bearer
+      → usage.rolling / weekly / monthly 的 percent + resetsAt → session / week / month；
+        403 表示 Key 有效但没有 Go 订阅（no_plan），不能当凭证失效
+  command-code：用户粘贴 Command Code 的 API Key（不读 ~/.commandcode），
+      GET https://api.commandcode.ai/alpha/whoami?limits=1 → org.id
+      GET /alpha/billing/credits?orgId=…、/alpha/billing/subscriptions?orgId=…、
+          /alpha/usage/summary?since=<周期开始>&orgId=…
+      → 5h/week 的 used/cap、月度 totalCost/(totalCost+剩余 credits) → session / week / month；
+        响应里的金额只用于算百分比，界面不显示金额
+  新增站点：加一个 ADAPTERS 条目即可，UI/存储/托盘都不用改；API Key 型在 UI 里自动切换成手填输入框。
+  快照 window 统一支持 percent（已用百分比）；credits 型继续用 usedCredits/limitCredits，
+  remainingPercentOf 优先读 percent，托盘与卡片都显示剩余百分比。
+
+  通用配置联动（自动条目）：通用供应商的 baseUrl 命中 Command Code（api.commandcode.ai）或
+  OpenCode Go（opencode.ai/zen/go）时，适配器的 matchesBaseUrl 认领它，读列表/刷新时自动补一条
+  credentialSource='common' 的条目（commonProvider = 通用供应商名），UI 显示「来自通用配置」标签。
+  自动条目不复制 Key：refreshOne 每次回 readCommonProviders 取，通用里换 Key 即时生效；
+  通用里删供应商或清空 Key，自动条目随下一次同步收掉。删除自动条目会把 provider::名称 记进
+  文档的 dismissed（否则下次读列表又冒出来），该供应商从通用移除后记号一并清理。
+  同一服务已有用户条目（手填 Key / Cookie）时不再插自动条目；用户在订阅页粘 Key 会接管
+  （credentialSource 置 manual、清空 commonProvider），之后不再跟随通用配置。
 
   自定义目录兜底：captureCookie(provider, {customDirs}) 把用户手选的目录传给 findCookies；
   pickCookieDir() 走 window.utools.showOpenDialog({properties:['openDirectory']}) → inspectDir() 校验
@@ -706,10 +732,11 @@ Cookie 来源（public/preload/services/browser-cookies.js）—— 浏览器清
   否则会把填充符当成分隔符。URL 编码（`%2F`/`%3D`）与解码后的原值服务端都接收，实测 get-session 均 200。
 
 存储:
-  ccconfig_subscriptions_<nativeId> → [{ id, provider, label, cookie(加密 v2:<iv>:<ct>), cookieSource,
+  ccconfig_subscriptions_<nativeId> → [{ id, provider, label, cookie(加密 v3:<iv>:<ct>，本机随机密钥), cookieSource,
       cookieDirs(手选的浏览器数据目录，非敏感，对外原样返回), workspaceId, snapshot, lastError,
       lastErrorAt, cookieExpired, updatedAt }]
       cookieSource 为浏览器显示名（如 'ego lite'）或 'manual'（用户手抄）
+      同一文档还有 dismissed：自动条目的 provider::通用供应商名，删掉后不再自动补回
   对外（getSubscriptions）剥掉 cookie 原文，只留 hasCookie；失效 Cookie 不删（换回登录态就能救活）
   刷新：单个 refreshSubscription / 批量 refreshSubscriptions（只刷超过 5 分钟或已过期的，带并发守卫）
   添加：先读本机 Cookie → 先请求一次接口验活 → 通过才入库（不留永远登不上的死记录）

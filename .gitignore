@@ -23,6 +23,7 @@ dist-ssr
 *.sln
 *.sw?
 .mcp.json
+crypto.key
 
 # WorkBuddy
 .workbuddy/

@@ -143,6 +143,16 @@ const relogin = async (item) => {
     openConsent();
     return;
   }
+  // API Key 型没有可重新读取的浏览器登录态：直接打开编辑框让用户重粘
+  if (item.authKind === "apiKey") {
+    openEdit(item);
+    MessagePlugin.warning(
+      item.commonProvider
+        ? t("commonApp.subscription.commonKeyReloginHint", { name: item.commonProvider })
+        : t("commonApp.subscription.manualKeyReloginHint"),
+    );
+    return;
+  }
   // 手填过 Cookie 的订阅没有「可重新读取的浏览器登录态」→ 不去白扫一遍浏览器（还可能弹钥匙串框），
   // 直接打开编辑弹窗让用户重粘：这是这一类登录态唯一有效的续命方式。
   if (item.cookieSource === "manual") {
@@ -179,8 +189,20 @@ const removeItem = (item) => {
 
 const dialogVisible = ref(false);
 const editTarget = ref(null); // null = 新增
-const form = ref({ provider: "open-design", label: "" });
+const form = ref({ provider: "open-design", label: "", apiKey: "" });
 const providers = ref([]);
+// 上一次自动填入的备注名：只有「空着」或「还是自动名」时才跟着服务商一起改，
+// 用户自己改过的名字不会被切服务商覆盖掉
+const autoLabel = ref("");
+// API Key 型供应商（OpenCode Go / Command Code）与 Open Design 的手填 Cookie 同一套：
+// 用户粘贴一次，服务层加密存本机；不读本机 Agent 配置。
+const currentProvider = computed(
+  () => providers.value.find((p) => p.id === form.value.provider) || null,
+);
+const isApiKeyProvider = computed(() => currentProvider.value?.authKind === "apiKey");
+// 编辑的是一条「通用配置自动关联」的订阅：Key 不在本机订阅档里，而在通用供应商主数据里
+const editFromCommon = computed(() => editTarget.value?.commonProvider || "");
+const effectiveApiKey = computed(() => (form.value.apiKey || "").trim());
 // 手选的浏览器数据目录（浏览器清单之外的兜底，跟订阅一起存）
 const formDirs = ref([]);
 // 读取浏览器 Cookie 的结果：idle | reading | found | notfound | stored
@@ -205,13 +227,22 @@ watch(manualCookie, (val) => {
   }
 });
 
+watch(effectiveApiKey, (val) => {
+  if (val) captureState.value = "manual";
+  else if (captureState.value === "manual") {
+    captureState.value = editTarget.value && !editTarget.value.cookieExpired ? "stored" : "notfound";
+  }
+});
+
 const openAdd = () => {
   if (!consentEnabled.value) {
     openConsent();
     return;
   }
   editTarget.value = null;
-  form.value = { provider: providers.value[0]?.id || "open-design", label: "" };
+  const first = providers.value[0]?.id || "open-design";
+  form.value = { provider: first, label: autoLabelOf(first), apiKey: "" };
+  autoLabel.value = form.value.label;
   formDirs.value = [];
   capturedCookie.value = "";
   capturedBrowser.value = "";
@@ -219,7 +250,7 @@ const openAdd = () => {
   captureReason.value = "";
   captureState.value = "idle";
   dialogVisible.value = true;
-  // 打开就自动试一次：大多数情况下用户浏览器还登着，省掉一次点击
+  // 打开就自动试一次：Cookie 型大多数情况下浏览器还登着；API Key 型直接显示输入框
   readCookie();
 };
 
@@ -229,14 +260,16 @@ const openEdit = (item) => {
     return;
   }
   editTarget.value = item;
-  form.value = { provider: item.provider, label: item.label || "" };
+  form.value = { provider: item.provider, label: item.label || "", apiKey: "" };
+  // 编辑时不动备注名：沿用用户既有的叫法
+  autoLabel.value = "";
   formDirs.value = Array.isArray(item.cookieDirs) ? [...item.cookieDirs] : [];
   capturedCookie.value = "";
   capturedBrowser.value = "";
   manualCookie.value = "";
   captureReason.value = "";
-  // 编辑时默认沿用已存的登录态（不主动读浏览器，避开不必要的钥匙串弹窗）：
-  // 想换登录态就点「重新读取」；过期了就直接当未找到处理。
+  // 编辑时默认沿用已存的登录态 / API Key（不主动读浏览器，避开不必要的钥匙串弹窗）：
+  // 想换就重新读取或重新粘贴；过期了就直接当未找到处理。
   captureState.value = item.cookieExpired ? "notfound" : "stored";
   dialogVisible.value = true;
 };
@@ -251,6 +284,15 @@ const readCookie = () => {
     openConsent();
     return;
   }
+  // API Key 型没有浏览器登录态可读：沿用已保存的 Key，或等用户粘贴新的
+  if (isApiKeyProvider.value) {
+    captureState.value = effectiveApiKey.value
+      ? "manual"
+      : editTarget.value && !editTarget.value.cookieExpired
+        ? "stored"
+        : "notfound";
+    return;
+  }
   captureState.value = "reading";
   captureReason.value = "";
   setTimeout(() => {
@@ -261,8 +303,6 @@ const readCookie = () => {
       if (res.found) {
         capturedCookie.value = res.header;
         capturedBrowser.value = res.browser || "";
-        // 备注名自动填入（用户仍可改）：没填过就用站点品牌名，不用用户自己想名字
-        if (!form.value.label) form.value.label = providerLabelOf(form.value.provider);
       } else {
         capturedCookie.value = "";
         // 未命中原因：钥匙串被拒 > 应用绑定加密 > 环境不支持 > 普通未找到
@@ -318,6 +358,39 @@ const saving = ref(false);
 const submit = async () => {
   if (!consentEnabled.value) {
     openConsent();
+    return;
+  }
+  // API Key 型：新建必须粘 Key；编辑留空表示只改备注名，粘了才替换
+  if (isApiKeyProvider.value || editTarget.value?.authKind === "apiKey") {
+    if (!editTarget.value && !effectiveApiKey.value) {
+      MessagePlugin.warning(t("commonApp.subscription.apiKeyRequired"));
+      return;
+    }
+    saving.value = true;
+    try {
+      if (editTarget.value) {
+        await window.services.updateSubscription({
+          id: editTarget.value.id,
+          label: form.value.label,
+          apiKey: effectiveApiKey.value || undefined,
+        });
+        MessagePlugin.success(t("commonApp.subscription.savedToast"));
+      } else {
+        await window.services.addSubscription({
+          provider: form.value.provider,
+          label: form.value.label,
+          apiKey: effectiveApiKey.value,
+        });
+        MessagePlugin.success(t("commonApp.subscription.addedToast"));
+      }
+      dialogVisible.value = false;
+      await refreshAll(true);
+    } catch (e) {
+      MessagePlugin.error(t(`commonApp.subscription.error.${e.code || "http"}`));
+    } finally {
+      saving.value = false;
+      loadSubscriptions();
+    }
     return;
   }
   // 手填了 Cookie 就一定走「写入登录态」的分支（编辑时也一样：用户就是要换登录态）
@@ -379,25 +452,51 @@ const providerOptions = computed(() =>
 );
 
 const windowName = (key) => {
-  const known = ["session", "week"];
+  const known = ["session", "week", "month"];
   return known.includes(key)
     ? t(`commonApp.subscription.window.${key}`)
     : t("commonApp.subscription.window.generic", { key });
 };
 
-// 备注名默认值 = 站点品牌名（用户仍可改）。读登录态成功后自动回填，省得用户自己想名字。
-const providerLabelOf = (id) =>
-  providers.value.find((p) => p.id === id)?.label || id || "";
+// 新建时保存按钮是否可用：Cookie 型要有登录态，API Key 型要有 Key
+const canSave = computed(() =>
+  isApiKeyProvider.value ? !!effectiveApiKey.value : !!effectiveCookie.value,
+);
+
+// 自动备注名 = 服务名：新建时直接填上，切换服务商跟着变；清空则保存时用账号邮箱兜底
+const autoLabelOf = (id) => providers.value.find((p) => p.id === id)?.label || "";
+
+// 切换服务商：备注名还是空的、或者还是上一个自动填的名字时，跟着换成新服务的自动名；
+// 用户自己改过的名字保持不动。
+const onProviderChange = () => {
+  const label = (form.value.label || "").trim();
+  if (!label || label === autoLabel.value) {
+    form.value.label = autoLabelOf(form.value.provider);
+    autoLabel.value = form.value.label;
+  }
+  readCookie();
+};
 
 // 「剩余」语义：用户关心的是还剩多少额度，不是已花掉多少。进度条同样按剩余画（越长 = 越充裕），
 // 所以阈值要反过来：剩余 ≤10% 危险，≤30% 警告。
 const remainingOf = (w) => {
-  if (!w || !w.limitCredits) return 0;
+  if (!w) return 0;
+  // API Key 型供应商直接给「已用百分比」；credits 型仍按 used/limit 换算
+  if (Number.isFinite(Number(w.percent))) {
+    return Math.max(0, Math.min(100, Math.round(100 - Number(w.percent))));
+  }
+  if (!w.limitCredits) return 0;
   const used = Number(w.usedCredits) || 0;
   const limit = Number(w.limitCredits) || 0;
   if (limit <= 0) return 0;
   return Math.max(0, Math.min(100, Math.round(((limit - used) / limit) * 100)));
 };
+
+// 只有 open-design 返回 credits；OpenCode Go / Command Code 只有百分比，不显示点数行
+const hasCreditValues = (w) =>
+  w &&
+  ((w.usedCredits !== null && w.usedCredits !== undefined) ||
+    (w.limitCredits !== null && w.limitCredits !== undefined));
 
 const barTheme = (percent) => (percent <= 10 ? "danger" : percent <= 30 ? "warning" : "normal");
 
@@ -433,6 +532,28 @@ const errorTextOf = (item) => {
   if (!item.lastError) return "";
   return t(`commonApp.subscription.error.${item.lastError}`);
 };
+
+const expiredTagOf = (item) =>
+  item.authKind === "apiKey"
+    ? t("commonApp.subscription.credentialExpiredTag")
+    : t("commonApp.subscription.expiredTag");
+
+const expiredHintOf = (item) =>
+  item.authKind === "apiKey"
+    ? t("commonApp.subscription.credentialExpiredHint")
+    : t("commonApp.subscription.expiredHint");
+
+const reloginLabelOf = (item) =>
+  item.authKind === "apiKey"
+    ? t("commonApp.subscription.updateApiKey")
+    : t("commonApp.subscription.relogin");
+
+// 卡片没有标签时整行隐藏，避免留下空白间隙
+const hasCardTags = (item) =>
+  item.label !== item.providerLabel ||
+  !!item.commonProvider ||
+  !!item.snapshot?.plan ||
+  !!item.cookieExpired;
 
 // ==================== 重新读取数据的时机 ====================
 // 本视图挂在 index.vue 的「已访问标签页」列表里，用 v-if + v-show 保持不销毁：
@@ -533,16 +654,10 @@ onUnmounted(() => {
 
     <div v-else class="subs-list">
       <div v-for="item in items" :key="item.id" class="subs-card">
+        <!-- 卡片头：备注名与操作按钮同一行，标签单独一行（标签多了也不会把按钮挤走） -->
         <div class="subs-card-head">
-          <div class="subs-card-title">
-            <span class="subs-name">{{ item.label || item.providerLabel }}</span>
-            <Tag v-if="item.label !== item.providerLabel" size="small" variant="light" theme="primary">{{ item.providerLabel }}</Tag>
-            <Tag v-if="item.snapshot?.plan" size="small" variant="light">{{ item.snapshot.plan }}</Tag>
-            <Tag v-if="item.cookieExpired" size="small" variant="light" theme="danger">
-              {{ t('commonApp.subscription.expiredTag') }}
-            </Tag>
-          </div>
-          <Space size="small">
+          <span class="subs-name" :title="item.label || item.providerLabel">{{ item.label || item.providerLabel }}</span>
+          <Space size="small" class="subs-card-actions">
             <Tooltip :content="t('common.refresh')" placement="top">
               <Button
                 size="small"
@@ -554,7 +669,7 @@ onUnmounted(() => {
                 <template #icon><RefreshIcon /></template>
               </Button>
             </Tooltip>
-            <Tooltip :content="t('commonApp.subscription.relogin')" placement="top">
+            <Tooltip :content="reloginLabelOf(item)" placement="top">
               <Button size="small" variant="text" theme="default" @click="relogin(item)">
                 <template #icon><LoginIcon /></template>
               </Button>
@@ -576,6 +691,19 @@ onUnmounted(() => {
               </Tooltip>
             </Popconfirm>
           </Space>
+        </div>
+
+        <div v-if="hasCardTags(item)" class="subs-card-tags">
+          <Tag v-if="item.label !== item.providerLabel" size="small" variant="light" theme="primary">{{ item.providerLabel }}</Tag>
+          <Tooltip v-if="item.commonProvider" :content="t('commonApp.subscription.commonLinkedHint')" placement="top">
+            <Tag size="small" variant="light" theme="success">
+              {{ t('commonApp.subscription.commonLinked', { name: item.commonProvider }) }}
+            </Tag>
+          </Tooltip>
+          <Tag v-if="item.snapshot?.plan" size="small" variant="light">{{ item.snapshot.plan }}</Tag>
+          <Tag v-if="item.cookieExpired" size="small" variant="light" theme="danger">
+            {{ expiredTagOf(item) }}
+          </Tag>
         </div>
 
         <div v-if="item.snapshot" class="subs-meta">
@@ -602,7 +730,8 @@ onUnmounted(() => {
               />
             </div>
             <div class="subs-window-foot">
-              <span>{{ creditsText(w.usedCredits) }} / {{ creditsText(w.limitCredits) }} {{ t('commonApp.subscription.creditsUnit') }}</span>
+              <span v-if="hasCreditValues(w)">{{ creditsText(w.usedCredits) }} / {{ creditsText(w.limitCredits) }} {{ t('commonApp.subscription.creditsUnit') }}</span>
+              <span v-else></span>
               <span v-if="w.resetsAt">{{ resetText(w.resetsAt) }}</span>
             </div>
           </div>
@@ -612,7 +741,7 @@ onUnmounted(() => {
 
         <div v-if="item.lastError" class="subs-error">
           {{ errorTextOf(item) }}
-          <span v-if="item.cookieExpired" class="subs-error-hint">{{ t('commonApp.subscription.expiredHint') }}</span>
+          <span v-if="item.cookieExpired" class="subs-error-hint">{{ expiredHintOf(item) }}</span>
         </div>
       </div>
     </div>
@@ -622,7 +751,7 @@ onUnmounted(() => {
       v-model:visible="dialogVisible"
       :header="editTarget ? t('commonApp.subscription.editTitle') : t('commonApp.subscription.addTitle')"
       width="520px"
-      :confirm-btn="{ content: t('common.save'), loading: saving, disabled: !editTarget && !effectiveCookie }"
+      :confirm-btn="{ content: t('common.save'), loading: saving, disabled: !editTarget && !canSave }"
       :cancel-btn="{ content: t('common.cancel') }"
       @confirm="submit"
     >
@@ -634,7 +763,7 @@ onUnmounted(() => {
             :options="providerOptions"
             :disabled="!!editTarget"
             :style="{ width: '100%' }"
-            @change="readCookie"
+            @change="onProviderChange"
           />
         </div>
 
@@ -642,11 +771,47 @@ onUnmounted(() => {
           <label class="subs-form-label">{{ t('commonApp.subscription.label') }}</label>
           <Input
             v-model="form.label"
-            :placeholder="editTarget?.snapshot?.account?.email || t('commonApp.subscription.labelPlaceholder')"
+            :placeholder="isApiKeyProvider ? t('commonApp.subscription.labelPlaceholderApiKey') : (editTarget?.snapshot?.account?.email || t('commonApp.subscription.labelPlaceholder'))"
           />
         </div>
 
-        <div class="subs-form-item">
+        <div v-if="isApiKeyProvider" class="subs-form-item">
+          <label class="subs-form-label">{{ t('commonApp.subscription.apiKey') }}</label>
+          <div class="subs-login-box">
+            <div v-if="editFromCommon && !effectiveApiKey" class="subs-login-line is-ok">
+              <CheckCircleFilledIcon />
+              <span>{{ t('commonApp.subscription.apiKeyFromCommon', { name: editFromCommon }) }}</span>
+            </div>
+            <div v-else-if="captureState === 'stored'" class="subs-login-line is-ok">
+              <CheckCircleFilledIcon />
+              <span>{{ t('commonApp.subscription.apiKeyStored') }}</span>
+            </div>
+            <div v-else-if="captureState === 'manual'" class="subs-login-line is-ok">
+              <CheckCircleFilledIcon />
+              <span>{{ t('commonApp.subscription.apiKeyFilled') }}</span>
+            </div>
+            <div v-else class="subs-login-line is-miss">
+              <LinkIcon />
+              <span>{{ t('commonApp.subscription.apiKeyMissing') }}</span>
+            </div>
+            <Input
+              v-model="form.apiKey"
+              type="password"
+              autocomplete="off"
+              :placeholder="t('commonApp.subscription.apiKeyPlaceholder')"
+            />
+            <div class="subs-login-actions">
+              <Button size="small" variant="outline" @click="openLogin">
+                <template #icon><LinkIcon /></template> {{ t('commonApp.subscription.openKeyPage') }}
+              </Button>
+            </div>
+            <div class="subs-login-hint">
+              {{ editFromCommon ? t('commonApp.subscription.apiKeyTakeOver') : t('commonApp.subscription.apiKeyHint') }}
+            </div>
+          </div>
+        </div>
+
+        <div v-else class="subs-form-item">
           <label class="subs-form-label">{{ t('commonApp.subscription.loginState') }}</label>
           <div class="subs-login-box">
             <div v-if="captureState === 'reading'" class="subs-login-line">

@@ -6,6 +6,7 @@
 // 用户填写的模型服务地址可能就在本机或内网，只有这类模型请求通过 allowPrivate
 // 显式放行私有网段；云元数据、链路本地与保留地址始终拒绝。
 const dns = require("node:dns");
+const { Readable } = require("node:stream");
 const http = require("node:http");
 const https = require("node:https");
 const net = require("node:net");
@@ -219,8 +220,9 @@ const assertSafeUrl = (input, options = {}) => {
  * allowPrivate 为 true 时只放行模型服务可用的私有网段。
  */
 const safeLookup = (hostname, options, callback, allowPrivate = false) => {
-  const requestAll = !!(options && options.all);
-  dns.lookup(hostname, { ...(options || {}), all: true }, (error, addresses) => {
+  const lookupOptions = typeof options === 'number' ? { family: options } : { ...(options || {}) };
+  const requestAll = !!lookupOptions.all;
+  dns.lookup(hostname, { ...lookupOptions, all: true }, (error, addresses) => {
     if (error) return callback(error);
     const list = Array.isArray(addresses) ? addresses : [];
     if (!list.length) return callback(new Error(t("service.common.blockedAddress")));
@@ -230,17 +232,28 @@ const safeLookup = (hostname, options, callback, allowPrivate = false) => {
       }
     }
     if (requestAll) return callback(null, list);
-    return callback(null, list[0].address, list[0].family);
+    const result = lookupOptions.family === 6
+      ? list.find((item) => item.family === 6)
+      : lookupOptions.family === 4
+        ? list.find((item) => item.family === 4)
+        : list[0];
+    if (!result) return callback(new Error(t("service.common.blockedAddress")));
+    return callback(null, result.address, result.family);
   });
 };
 
-const _requestOnce = (url, options, deadline, redirectsLeft) => new Promise((resolve, reject) => {
+const _requestOnce = (url, options, deadline, redirectsLeft, streamResponse = false) => new Promise((resolve, reject) => {
   const remaining = deadline - Date.now();
   if (remaining <= 0) return reject(new Error(t("service.common.requestTimeout")));
   const transport = url.protocol === "https:" ? https : http;
   const headers = { ...(options.headers || {}) };
   // request 自己会生成 host；这里显式填充，兼容部分中转站
-  if (!Object.keys(headers).some((key) => key.toLowerCase() === "host")) {
+  if (!options.addHostHeader) {
+    // node:http 自行生成 Host；调用方（如 MCP SDK）传入的 Host 不应覆盖目标地址。
+    for (const key of Object.keys(headers)) {
+      if (key.toLowerCase() === "host") delete headers[key];
+    }
+  } else if (!Object.keys(headers).some((key) => key.toLowerCase() === "host")) {
     headers.host = url.host;
   }
   const req = transport.request(
@@ -259,7 +272,11 @@ const _requestOnce = (url, options, deadline, redirectsLeft) => new Promise((res
     (res) => {
       const status = res.statusCode || 0;
       const location = res.headers.location;
-      if ([301, 302, 303, 307, 308].includes(status) && location) {
+      const isRedirect = [301, 302, 303, 307, 308].includes(status) && location;
+      if (streamResponse && !isRedirect) {
+        return resolve({ status, headers: res.headers, url: url.toString(), stream: res });
+      }
+      if (isRedirect) {
         res.resume();
         if (redirectsLeft <= 0) return reject(new Error(t("service.common.tooManyRedirects")));
         let next;
@@ -267,6 +284,8 @@ const _requestOnce = (url, options, deadline, redirectsLeft) => new Promise((res
           next = assertSafeUrl(new URL(location, url).toString(), {
             allowPrivate: options.allowPrivate,
           });
+          const protocol = String(options.protocols || "").toLowerCase();
+          if (protocol === "https:" && next.protocol !== "https:") throw new Error(t("service.common.invalidUrl"));
         } catch (e) {
           return reject(e);
         }
@@ -291,7 +310,7 @@ const _requestOnce = (url, options, deadline, redirectsLeft) => new Promise((res
               delete nextHeaders[key];
           }
         }
-        return resolve(_requestOnce(next, { ...options, headers: nextHeaders }, deadline, redirectsLeft - 1));
+        return resolve(_requestOnce(next, { ...options, headers: nextHeaders }, deadline, redirectsLeft - 1, streamResponse));
       }
       let body = "";
       let bytes = 0;
@@ -310,6 +329,11 @@ const _requestOnce = (url, options, deadline, redirectsLeft) => new Promise((res
   );
   req.on("error", reject);
   req.on("timeout", () => req.destroy(new Error(t("service.common.requestTimeout"))));
+  if (options.signal) {
+    const abort = () => req.destroy(options.signal.reason || new Error("aborted"));
+    if (options.signal.aborted) abort();
+    else options.signal.addEventListener("abort", abort, { once: true });
+  }
   if (options.body) req.write(options.body);
   req.end();
 });
@@ -317,8 +341,58 @@ const _requestOnce = (url, options, deadline, redirectsLeft) => new Promise((res
 /** GET/POST 文本请求，自动校验每次重定向。 */
 const guardedRequest = (input, options = {}) => {
   const url = assertSafeUrl(input, options);
+  if (options.protocols && options.protocols !== url.protocol) {
+    throw new Error(t("service.common.invalidUrl"));
+  }
   const deadline = Date.now() + (options.timeout || DEFAULT_TIMEOUT);
-  return _requestOnce(url, options, deadline, options.maxRedirects == null ? MAX_REDIRECTS : options.maxRedirects);
+  return _requestOnce(url, options, deadline, options.maxRedirects == null ? MAX_REDIRECTS : options.maxRedirects, !!options.streamResponse);
+};
+
+const toHeaders = (headers = {}) => {
+  const out = new Headers();
+  const entries = headers instanceof Headers
+    ? headers.entries()
+    : Array.isArray(headers)
+      ? headers
+      : Object.entries(headers || {});
+  for (const [key, value] of entries) {
+    if (value !== undefined && value !== null) out.set(key, String(value));
+  }
+  return out;
+};
+
+/** fetch 兼容适配器；实际连接仍走 guardedRequest + safeLookup。 */
+const guardedFetch = async (input, init = {}) => {
+  const body = typeof init.body === "string"
+    ? init.body
+    : init.body == null
+      ? undefined
+      : Buffer.from(init.body);
+  const method = String(init.method || "GET").toUpperCase();
+  if (init.signal?.aborted) {
+    throw init.signal.reason || new DOMException("The operation was aborted.", "AbortError");
+  }
+  const res = await guardedRequest(String(input), {
+    method,
+    headers: Object.fromEntries(toHeaders(init.headers)),
+    body,
+    streamResponse: true,
+    maxRedirects: 0,
+    signal: init.signal,
+  });
+  if (init.signal?.aborted) {
+    res.stream?.destroy();
+    throw init.signal.reason || new DOMException("The operation was aborted.", "AbortError");
+  }
+  const headers = new Headers();
+  for (const [key, value] of Object.entries(res.headers || {})) {
+    if (Array.isArray(value)) value.forEach((v) => headers.append(key, v));
+    else if (value !== undefined) headers.set(key, String(value));
+  }
+  const stream = res.status === 204 || res.status === 205 || method === "HEAD"
+    ? null
+    : Readable.toWeb(res.stream);
+  return new Response(stream, { status: res.status, headers });
 };
 
 /** GET JSON，非 2xx 抛错；返回解析后的 JSON。 */
@@ -344,5 +418,6 @@ module.exports = {
   assertSafeUrl,
   safeLookup,
   guardedRequest,
+  guardedFetch,
   guardedJsonRequest,
 };

@@ -912,7 +912,12 @@ const handleRequest = async (req, res) => {
       fail(sourceProtocol, 404, t("serviceAgent.autoroute.modelNotMapped", { model: body.model || "" }), body.model || "");
       return;
     }
-    liveLog = beginLog({ protocol: sourceProtocol, model: candidates[0].model.id, ...(alias ? { alias } : {}) });
+    liveLog = beginLog({
+      protocol: sourceProtocol,
+      provider: candidates[0].provider.name,
+      model: candidates[0].model.id,
+      ...(alias ? { alias } : {}),
+    });
 
     // 单次上游尝试：成功时自行写响应并 finish；失败且尚未向客户端写任何字节时返回结构化错误，
     // 由下面的候选循环决定是否切换到下一个模型（映射 failover 策略）。
@@ -1144,6 +1149,7 @@ const handleRequest = async (req, res) => {
     for (let i = 0; i < candidates.length; i++) {
       const candidate = candidates[i];
       if (i > 0 && liveLog) {
+        liveLog.provider = candidate.provider.name;
         liveLog.model = candidate.model.id;
         liveLog.switches = i;
       }

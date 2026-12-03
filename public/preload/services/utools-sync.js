@@ -16,6 +16,7 @@
 const crypto = require('node:crypto')
 const localDb = require('./local-db')
 const { isPortableDoc } = require('./portable-docs')
+const { clearSensitiveFields, mergeLocalSensitive } = require('./portable-sanitize')
 
 const SYNC_STATE_ID = 'ccconfig_utools_sync_state'
 const CLOUD_POLL_MS = 500
@@ -111,7 +112,7 @@ const mirrorPut = (doc) => {
   const db = hostDb()
   if (!db || !doc || typeof doc._id !== 'string') return false
   try {
-    const payload = JSON.parse(JSON.stringify(doc))
+    const payload = clearSensitiveFields(doc)
     delete payload._rev
     const doPut = () => {
       const cur = db.get(doc._id)
@@ -166,12 +167,12 @@ const pullPortable = (db) => {
     for (const [id, host] of hostMap) {
       const local = localDb.get(id)
       if (!local) {
-        localDb.putForce(host)
+        localDb.putForce(mergeLocalSensitive(host, local))
         continue
       }
       const hostTs = Number(host.updatedAt) || 0
       const localTs = Number(local.updatedAt) || 0
-      if (hostTs > localTs) localDb.putForce(host)
+      if (hostTs > localTs) localDb.putForce(mergeLocalSensitive(host, local))
     }
   } finally {
     applying = false
@@ -208,7 +209,7 @@ const syncNow = ({ pullOnly = false } = {}) => {
         const hostChanged = changedSince(host, stamp)
         const localChanged = changedSince(local, stamp)
         if (hostChanged && !localChanged) {
-          localDb.putForce(host)
+          localDb.putForce(mergeLocalSensitive(host, local))
           next[id] = stampOf(host)
         } else if (localChanged && !hostChanged) {
           if (mirrorPut(local)) next[id] = stampOf(local)
@@ -218,7 +219,7 @@ const syncNow = ({ pullOnly = false } = {}) => {
           const hostTs = Number(host.updatedAt) || 0
           const localTs = Number(local.updatedAt) || 0
           if (hostTs > localTs) {
-            localDb.putForce(host)
+            localDb.putForce(mergeLocalSensitive(host, local))
             next[id] = stampOf(host)
           } else if (mirrorPut(local)) {
             next[id] = stampOf(local)
@@ -234,7 +235,7 @@ const syncNow = ({ pullOnly = false } = {}) => {
       if (host && !local) {
         if (!stamp || changedSince(host, stamp)) {
           // 云端新增，或云端在本地删除之后又更新过 → 以云端为准
-          localDb.putForce(host)
+          localDb.putForce(mergeLocalSensitive(host, local))
           next[id] = stampOf(host)
         } else if (mirrorRemove(id)) {
           // 本地删除了（上次同步后本地没有变化）→ 把删除同步到云端

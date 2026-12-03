@@ -1,5 +1,5 @@
 <script setup>
-import { ref, onMounted, computed } from "vue";
+import { ref, onMounted, computed, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import {
   Button,
@@ -404,10 +404,12 @@ const loading = ref(false);
 const refresh = () => {
   loading.value = true;
   loadSavedConfigs();
+  loadGroupOrder();
   setTimeout(() => { loading.value = false; }, 300);
 };
 
-onMounted(() => { loadCurrentConfig(); checkFirstOpen(); refresh(); loadExtraFieldKeys(); loadGroupOrder(); loadSkipLogin(); });
+onMounted(() => { loadCurrentConfig(); checkFirstOpen(); refresh(); loadExtraFieldKeys(); loadSkipLogin(); });
+watch(savedConfigs, () => loadGroupOrder());
 </script>
 
 <template>

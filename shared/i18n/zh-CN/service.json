@@ -156,7 +156,8 @@
       "resetInDays": "{n} 天后重置",
       "window": {
         "session": "5 小时",
-        "week": "本周"
+        "week": "本周",
+        "month": "本月"
       },
       "pickDirTitle": "选择浏览器数据目录",
       "pickDirConfirm": "使用此目录",

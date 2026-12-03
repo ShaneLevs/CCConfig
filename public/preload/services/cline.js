@@ -842,6 +842,13 @@ const getClineMcpServers = () => {
     .sort((a, b) => a.name.localeCompare(b.name))
 }
 
+const getClineMcpServer = (name) => {
+  const raw = readMcpDoc().mcpServers[String(name || '').trim()]
+  return raw && typeof raw === 'object' && !Array.isArray(raw)
+    ? normalizeClineMcp(String(name).trim(), raw)
+    : null
+}
+
 // 供 MCP 卡片「查看工具」复用：映射成通用 config 形状
 const toGenericClineMcp = (server) => {
   if (!server) return null
@@ -1284,7 +1291,7 @@ module.exports = {
   readModelsDoc, writeModelsDoc, getClineModelList,
   addClineModel, updateClineModel, deleteClineModel, setClineDefaultModel,
   // MCP
-  getClineMcpServers, setClineMcpServer, setClineMcpEnabled, deleteClineMcpServer, toGenericClineMcp,
+  getClineMcpServers, getClineMcpServer, setClineMcpServer, setClineMcpEnabled, deleteClineMcpServer, toGenericClineMcp,
   // Skill
   getClineSkills, setClineSkillEnabled, deleteClineSkill, getClineSkillsDir,
   // 统计

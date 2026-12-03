@@ -41,6 +41,7 @@ global.window = {
 
 const localDb = require('../public/preload/services/local-db')
 const utoolsSync = require('../public/preload/services/utools-sync')
+const { clearSensitiveFields, mergeLocalSensitive } = require('../public/preload/services/portable-sanitize')
 const SHARED_ID = localDb.getNativeId()
 const machineId = `ccconfig_agent_usage_claude_${SHARED_ID}`
 
@@ -57,6 +58,40 @@ localDb.putForce({ _id: 'ccconfig_config_seed', name: 'local-newer', updatedAt: 
 hostStore.set('ccconfig_config_seed', { _id: 'ccconfig_config_seed', name: 'host-older', updatedAt: 50, _rev: '1-seed' })
 utoolsSync.start()
 eq(hostStore.get('ccconfig_config_seed')?.name, 'local-newer', '首次同步本地较新时推到 uTools DB')
+
+// ==================== 敏感字段只留本机，云端镜像脱敏 ====================
+utoolsSync.start()
+utoolsSync.syncNow()
+localDb.putForce({
+  _id: 'ccconfig_common_mcp',
+  data: {
+    mcpServers: {
+      local: { type: 'stdio', command: 'node', env: { TOKEN: 'secret' } },
+      remote: { type: 'http', url: 'https://example.com/mcp', headers: { Authorization: 'Bearer secret' } },
+    },
+  },
+  updatedAt: 150,
+})
+utoolsSync.syncNow()
+eq(hostStore.get('ccconfig_common_mcp')?.data?.mcpServers?.local?.env, {}, 'MCP env 不写入 uTools 同步库')
+eq(hostStore.get('ccconfig_common_mcp')?.data?.mcpServers?.remote?.headers, {}, 'MCP headers 不写入 uTools 同步库')
+eq(localDb.get('ccconfig_common_mcp')?.data?.mcpServers?.local?.env?.TOKEN, 'secret', 'MCP env 保留在本机库')
+localDb.putForce({
+  _id: 'ccconfig_common_providers',
+  data: { providers: [{ name: 'p', apiKey: 'v3:secret', headers: { Authorization: 'Bearer secret' } }] },
+  updatedAt: 160,
+})
+utoolsSync.syncNow()
+eq(hostStore.get('ccconfig_common_providers')?.data?.providers?.[0]?.apiKey, '', '供应商 apiKey 实际镜像时留空')
+eq(localDb.get('ccconfig_common_providers')?.data?.providers?.[0]?.apiKey, 'v3:secret', '供应商 apiKey 实际镜像后仍保留在本机')
+eq(clearSensitiveFields({ providers: [{ name: 'p', headers: { Authorization: 'Bearer x' } }] }).providers[0].headers, {}, '供应商 headers 被剥离')
+eq(clearSensitiveFields({ providers: [{ name: 'p', apiKey: 'v3:ciphertext' }] }).providers[0].apiKey, '', '供应商 apiKey 不写入 uTools 同步库')
+eq(mergeLocalSensitive({ providers: [{ name: 'p', apiKey: '' }] }, { providers: [{ name: 'p', apiKey: 'local-key' }] }).providers[0].apiKey, 'local-key', '云端空 apiKey 不覆盖本机值')
+eq(clearSensitiveFields({ _id: 'ccconfig_config_1', key: 'v3:ciphertext' }).key, '', 'Claude 配置 key 不写入 uTools 同步库')
+eq(mergeLocalSensitive({ _id: 'ccconfig_config_1', key: '' }, { _id: 'ccconfig_config_1', key: 'local-key' }).key, 'local-key', '云端空 Claude key 不覆盖本机值')
+eq(clearSensitiveFields({ providers: [{ models: [{ id: 'm', extraHeaders: { Authorization: 'Bearer x' } }] }] }).providers[0].models[0].extraHeaders, {}, '模型 extraHeaders 被剥离')
+eq(clearSensitiveFields({ mcpServers: { x: { http_headers: { Authorization: 'Bearer x' } } } }).mcpServers.x.http_headers, {}, 'MCP http_headers 被剥离')
+eq(clearSensitiveFields({ _id: 'ccconfig_group_order', order: ['secret-key|url'], columns: {} }).order, [], '布局顺序键不写入 uTools 同步库')
 
 // ==================== 写钩子：可移植写入即时镜像 ====================
 localDb.put({ _id: 'ccconfig_config_mirror', name: 'mirror', updatedAt: 300 })

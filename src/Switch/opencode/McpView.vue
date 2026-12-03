@@ -134,13 +134,11 @@ const deleteMcpServer = (srv) => {
 // ---------- 工具查看（探活在通用组件 McpToolDrawer 内） ----------
 const showToolDrawer = ref(false);
 const toolServerName = ref("");
-const toolServerConfig = ref(null);
 const openToolDrawer = (srv) => {
   if (!srv.enabled) {
     return MessagePlugin.warning(t("opencode.mcp.enableFirst"));
   }
   toolServerName.value = srv.name;
-  toolServerConfig.value = srv.config;
   showToolDrawer.value = true;
 };
 
@@ -232,8 +230,8 @@ onMounted(refresh);
 
     <McpToolDrawer
       v-model:visible="showToolDrawer"
+      scope="opencode"
       :server-name="toolServerName"
-      :config="toolServerConfig"
     />
   </div>
 </template>

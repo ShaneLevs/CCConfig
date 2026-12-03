@@ -1,6 +1,6 @@
 // 网关映射多模型调配策略冒烟测试：node tests/smoke-autoroute-mapping-strategy-test.cjs（仓库根目录运行）
 // 覆盖：旧单模型映射迁移、每行最多 3 个模型、first / failover / random / round-robin 四种策略、
-//       /v1/models 同名只返回一次、请求日志记录最终模型。
+//       /v1/models 同名只返回一次、请求日志记录最终供应商与模型。
 const http = require('node:http')
 const net = require('node:net')
 
@@ -193,7 +193,7 @@ const setConfig = (mappings, mode = 'mapping') => {
     ok(r2.status === 200 && j2.content[0].text === 'ok', `第一个失败后第二个成功（实际 ${r2.status}）`)
     ok(JSON.stringify(hits) === JSON.stringify(['bad-1', 'good-a']), `按顺序尝试到成功（实际 ${JSON.stringify(hits)}）`)
     const log2 = autoroute.getAutoRouteStatus().logs[0]
-    ok(log2 && log2.model === 'good-a' && log2.alias === 'failover', `日志记录最终模型与映射名（实际 ${log2 && log2.model}/${log2 && log2.alias}）`)
+    ok(log2 && log2.provider === 'mock' && log2.model === 'good-a' && log2.alias === 'failover', `日志记录最终供应商、模型与映射名（实际 ${log2 && log2.provider}/${log2 && log2.model}/${log2 && log2.alias}）`)
     ok(log2 && log2.switches === 1, `日志记录切换次数（实际 ${log2 && log2.switches}）`)
 
     // ---------- 4b. failover 成功后本次网关运行期间保持切换 ----------

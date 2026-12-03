@@ -16,6 +16,17 @@
 
 const { parentPort } = require("node:worker_threads");
 
+// 正常走 worker_threads；uTools 等裁剪了 V8 worker 平台的宿主会由 usage-async
+// 改用 Electron Node 子进程 fork 本文件，此时 parentPort 为空，改走 process IPC。
+const childProcessIpc = !parentPort && typeof process.send === "function";
+if (!parentPort && !childProcessIpc) {
+  throw new Error("统计 worker 缺少可用的 IPC 通道");
+}
+const sendMessage = (message) => {
+  if (parentPort) parentPort.postMessage(message);
+  else process.send(message);
+};
+
 // 每次任务独立的 stub 环境（worker 生命周期内可能连续处理多个任务）
 let installed = false;
 let pendingWrites = [];
@@ -122,7 +133,7 @@ const collectCommon = (force, includeStats) => {
     : { collected };
 };
 
-parentPort.on("message", (msg) => {
+const handleMessage = (msg) => {
   const { id, agent, force, includeStats, seed, home, nid } = msg || {};
   pendingWrites = [];
   seedDocs = seed || {};
@@ -163,9 +174,9 @@ parentPort.on("message", (msg) => {
         ),
       };
     }
-    parentPort.postMessage({ id, ok: true, agent, ...payload, pendingWrites });
+    sendMessage({ id, ok: true, agent, ...payload, pendingWrites });
   } catch (e) {
-    parentPort.postMessage({
+    sendMessage({
       id,
       ok: false,
       agent,
@@ -173,4 +184,10 @@ parentPort.on("message", (msg) => {
       pendingWrites,
     });
   }
-});
+};
+
+if (parentPort) parentPort.on("message", handleMessage);
+else {
+  process.on("message", handleMessage);
+  process.on("disconnect", () => process.exit(0));
+}

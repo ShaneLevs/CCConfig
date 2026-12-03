@@ -2,7 +2,7 @@
 // 验证改名迁移（ccswitch → ccconfig）：
 //   1. 旧前缀文档 ID → 新前缀，内容（含 _<nativeId> 后缀、旧共享档）完整保留，旧档删除
 //   2. 目标档已存在时不覆盖，只删旧档
-//   3. 旧格式密文 `<iv>:<ct>`（旧盐）换盐重加密为 `v2:<iv>:<ct>`，明文不变
+//   3. 旧格式密文（旧盐 / v2 固定盐）换成本机 v3 密钥，明文不变
 //   4. 新格式 / 明文不动
 //   5. 幂等：第二次执行什么都不做
 // 放在 tests/ 而非 public/：public 下文件会被 Vite 原样复制进 dist 随插件打包。
@@ -12,6 +12,9 @@ const crypto = require('node:crypto')
 const store = new Map()
 let rev = 0
 const nextRev = () => `${++rev}-fake`
+const keyHome = require('node:fs').mkdtempSync(
+  require('node:path').join(require('node:os').tmpdir(), 'ccconfig-crypto-home-'),
+)
 
 global.window = {
   utools: {
@@ -38,9 +41,11 @@ global.window = {
     },
   },
 }
+global.window.utools.getPath = () => keyHome
 
 const cryptoMod = require('../public/preload/services/crypto')
 const dbMigrate = require('../public/preload/services/db-migrate')
+const keyPath = require('node:path').join(keyHome, 'crypto.key')
 
 let passed = 0
 let failed = 0
@@ -58,6 +63,14 @@ const makeLegacyCiphertext = (plain) => {
   let out = c.update(plain, 'utf8', 'hex')
   out += c.final('hex')
   return iv.toString('hex') + ':' + out
+}
+const makeV2Ciphertext = (plain) => {
+  const key = crypto.createHash('sha256').update('ccconfig-encryption-key').digest()
+  const iv = crypto.randomBytes(16)
+  const c = crypto.createCipheriv('aes-256-cbc', key, iv)
+  let out = c.update(plain, 'utf8', 'hex')
+  out += c.final('hex')
+  return `v2:${iv.toString('hex')}:${out}`
 }
 
 const seed = () => {
@@ -83,6 +96,10 @@ const seed = () => {
   // 旧档存在且新档也已存在 → 不覆盖新档
   store.set('ccswitch_common_mcp', { _id: 'ccswitch_common_mcp', _rev: 'r1', mcpServers: { old: {} } })
   store.set('ccconfig_common_mcp', { _id: 'ccconfig_common_mcp', _rev: 'r1', mcpServers: { fresh: {} } })
+  store.set('ccconfig_subscriptions_test-native', {
+    _id: 'ccconfig_subscriptions_test-native', _rev: 'r1',
+    items: [{ id: 'sub1', provider: 'open-design', cookie: makeV2Ciphertext('session=secret') }],
+  })
   // 无关文档
   store.set('other_doc', { _id: 'other_doc', _rev: 'r1', x: 1 })
 }
@@ -110,16 +127,22 @@ const seed = () => {
   const key1 = store.get('ccconfig_config_1_x').key
   ok(cryptoMod.isLegacyCiphertext(makeLegacyCiphertext('x')) && !cryptoMod.isLegacyCiphertext(key1),
     '旧格式密文已重加密为新格式')
-  ok(key1.startsWith('v2:'), '新密文带 v2: 前缀')
+  ok(key1.startsWith('v3:'), '新密文带 v3: 前缀')
   ok(cryptoMod.decrypt(key1) === 'sk-legacy-1', '重加密后明文不变（sk-legacy-1）')
 
   const key2 = store.get('ccconfig_config_2_y').key
   ok(cryptoMod.decrypt(key2) === 'sk-new-1', '已是新格式的密文不被二次加密')
+  ok(require('node:fs').existsSync(keyPath), '本机密钥文件已生成')
+  const keyMode = require('node:fs').statSync(keyPath).mode & 0o777
+  ok((keyMode & 0o077) === 0, `本机密钥文件仅本人可读写（mode=${keyMode.toString(8)}）`)
 
   const providers = store.get('ccconfig_common_providers').providers
   ok(cryptoMod.decrypt(providers[0].apiKey) === 'sk-provider-legacy', '供应商 apiKey 重加密后明文不变')
   ok(!cryptoMod.isLegacyCiphertext(providers[0].apiKey), '供应商 apiKey 已是新格式')
   ok(providers[1].apiKey === 'sk-provider-plain', '明文 key 保持原样，不被加密')
+  const cookie = store.get('ccconfig_subscriptions_test-native').items[0].cookie
+  ok(cookie.startsWith('v3:'), '订阅 Cookie 从 v2 升级为 v3')
+  ok(cryptoMod.decrypt(cookie) === 'session=secret', '订阅 Cookie 升级后明文不变')
 
   // ==================== 计数与幂等 ====================
   ok(first.docIds === 7, `首次迁移文档数 = 7（got=${first.docIds}）`)
@@ -151,5 +174,6 @@ const seed = () => {
   ok(store.has('ccswitch_big'), '新档写入失败时旧档保留（下次启动重试）')
 
   console.log(`\n${passed} passed, ${failed} failed`)
+  require('node:fs').rmSync(keyHome, { recursive: true, force: true })
   process.exit(failed ? 1 : 0)
 })()

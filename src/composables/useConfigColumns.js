@@ -3,6 +3,10 @@ import { MessagePlugin } from "tdesign-vue-next";
 import { t } from "../i18n";
 
 const GROUP_ORDER_ID = "ccconfig_group_order";
+const hashId = async (value) => {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+};
 
 export function useConfigColumns(savedConfigs) {
   const groupOrder = ref([]);
@@ -10,6 +14,7 @@ export function useConfigColumns(savedConfigs) {
   const leftColumn = ref([]);
   const rightColumn = ref([]);
   const dragState = ref({ active: false, floatEl: null, offsetX: 0, offsetY: 0, dragGroup: null, placeholderCol: null, placeholderIdx: null, dragHeight: 0 });
+  const tokenCache = new Map();
 
   const groupedConfigs = computed(() => {
     const groups = new Map();
@@ -19,6 +24,7 @@ export function useConfigColumns(savedConfigs) {
         groups.set(groupKey, {
           key: config.key,
           baseUrl: config.baseUrl,
+          token: tokenCache.get(groupKey) || "",
           configs: [],
         });
       }
@@ -34,8 +40,8 @@ export function useConfigColumns(savedConfigs) {
     if (order.length) {
       const orderMap = new Map(order.map((k, i) => [k, i]));
       result.sort((a, b) => {
-        const keyA = `${a.key}|${a.baseUrl}`;
-        const keyB = `${b.key}|${b.baseUrl}`;
+        const keyA = a.token || `legacy:${a.key}|${a.baseUrl}`;
+        const keyB = b.token || `legacy:${b.key}|${b.baseUrl}`;
         const oA = orderMap.has(keyA) ? orderMap.get(keyA) : Infinity;
         const oB = orderMap.has(keyB) ? orderMap.get(keyB) : Infinity;
         if (oA !== oB) return oA - oB;
@@ -47,10 +53,24 @@ export function useConfigColumns(savedConfigs) {
     return result;
   });
 
-  const loadGroupOrder = () => {
+  const ensureTokens = async () => {
+    for (const config of savedConfigs.value) {
+      const raw = `${config.key}|${config.baseUrl}`;
+      if (!tokenCache.has(raw)) tokenCache.set(raw, await hashId(raw));
+    }
+  };
+
+  const loadGroupOrder = async () => {
+    await ensureTokens();
     const doc = window.ccconfigDb.get(GROUP_ORDER_ID);
-    groupOrder.value = doc?.order || [];
-    columnAssignments.value = doc?.columns || {};
+    if (doc?.version === 2) {
+      groupOrder.value = doc.order || [];
+      columnAssignments.value = doc.columns || {};
+    } else {
+      groupOrder.value = [];
+      columnAssignments.value = {};
+      await saveColumns({ allowEmpty: true });
+    }
   };
 
   const estimateGroupHeight = (group) => {
@@ -59,33 +79,40 @@ export function useConfigColumns(savedConfigs) {
   };
 
   const splitToColumns = (groups) => {
-    const left = [], right = [];
-    groups.forEach((group, i) => {
-      const key = `${group.key}|${group.baseUrl}`;
-      const col = columnAssignments.value[key];
-      if (col === 'right') right.push(group);
-      else if (col === 'left') left.push(group);
-      else if (i % 2 === 0) left.push(group);
-      else right.push(group);
-    });
-    return { left, right };
+    return groups.reduce((acc, group, i) => {
+      group.token = tokenCache.get(`${group.key}|${group.baseUrl}`) || "";
+      const token = group.token;
+      const col = columnAssignments.value[token];
+      const side = col === 'right' ? acc.right : col === 'left' ? acc.left : i % 2 === 0 ? acc.left : acc.right;
+      side.push(group);
+      return acc;
+    }, { left: [], right: [] });
   };
 
-  const saveColumns = () => {
+  const saveColumns = async ({ allowEmpty = false } = {}) => {
+    await ensureTokens();
+    const totalGroups = groupedConfigs.value.length;
+    const arrangedGroups = leftColumn.value.length + rightColumn.value.length;
+    if (!totalGroups && !allowEmpty) return;
+    if (totalGroups > 0 && arrangedGroups !== totalGroups) {
+      const { left, right } = splitToColumns(groupedConfigs.value);
+      leftColumn.value = left;
+      rightColumn.value = right;
+    }
     const columns = {};
-    leftColumn.value.forEach(g => {
-      if (!g.isPlaceholder) columns[`${g.key}|${g.baseUrl}`] = 'left';
-    });
-    rightColumn.value.forEach(g => {
-      if (!g.isPlaceholder) columns[`${g.key}|${g.baseUrl}`] = 'right';
-    });
+    for (const group of leftColumn.value) columns[tokenCache.get(`${group.key}|${group.baseUrl}`)] = 'left';
+    for (const group of rightColumn.value) columns[tokenCache.get(`${group.key}|${group.baseUrl}`)] = 'right';
     const flatOrder = [];
     const maxLen = Math.max(leftColumn.value.length, rightColumn.value.length);
     for (let i = 0; i < maxLen; i++) {
       if (i < leftColumn.value.length) flatOrder.push(leftColumn.value[i]);
       if (i < rightColumn.value.length) flatOrder.push(rightColumn.value[i]);
     }
-    const doc = { _id: GROUP_ORDER_ID, order: flatOrder.filter(g => !g.isPlaceholder).map(g => `${g.key}|${g.baseUrl}`), columns };
+    const order = [];
+    for (const group of flatOrder.filter((g) => !g.isPlaceholder)) {
+      order.push(tokenCache.get(`${group.key}|${group.baseUrl}`));
+    }
+    const doc = { _id: GROUP_ORDER_ID, version: 2, order, columns };
     const existing = window.ccconfigDb.get(GROUP_ORDER_ID);
     if (existing) doc._rev = existing._rev;
     window.ccconfigDb.put(doc);

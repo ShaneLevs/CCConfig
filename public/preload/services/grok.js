@@ -658,6 +658,15 @@ const getGrokMcpServers = () => {
     .sort((a, b) => a.name.localeCompare(b.name))
 }
 
+const getGrokMcpServer = (name) => {
+  const serverName = String(name || '').trim()
+  const doc = readGrokConfig()
+  const raw = getMcpTables(doc)[serverName]
+  return raw && typeof raw === 'object' && !Array.isArray(raw)
+    ? normalizeMcpServer(serverName, raw, disabledMcpList(doc))
+    : null
+}
+
 // 供 MCP 卡片「查看工具」复用：把 Grok 侧字段映射成通用 config 形状
 const toGenericMcpConfig = (server) => {
   if (!server) return null
@@ -1112,7 +1121,7 @@ module.exports = {
   // 内部结构函数导出，供测试/复用
   normalizeProvider, buildProviderToml, normalizeModel, buildModelToml, getProviderTables, getModelTables,
   // MCP
-  getGrokMcpServers, setGrokMcpServer, setGrokMcpEnabled, deleteGrokMcpServer, toGenericMcpConfig,
+  getGrokMcpServers, getGrokMcpServer, setGrokMcpServer, setGrokMcpEnabled, deleteGrokMcpServer, toGenericMcpConfig,
   // Skill
   getGrokSkills, setGrokSkillEnabled, deleteGrokSkill, getGrokSkillsDir,
   // 统计

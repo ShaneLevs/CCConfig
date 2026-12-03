@@ -1,6 +1,6 @@
 // SSRF 防护回归测试：只允许公网 http/https，回环、内网、非 HTTP 协议必须拒绝。
 const assert = require('node:assert')
-const { assertSafeUrl, isPrivateIp, safeLookup } = require('../public/preload/services/net-guard')
+const { assertSafeUrl, guardedFetch, isPrivateIp, safeLookup } = require('../public/preload/services/net-guard')
 
 let passed = 0
 let failed = 0
@@ -122,6 +122,21 @@ console.log('4. DNS 解析结果校验')
     safeLookup('localhost', { all: true }, (error, addresses) => resolve({ error, addresses }), true)
   })
   ok(!allowed.error && allowed.addresses.length > 0, 'allowPrivate 时 DNS 解析本机地址通过')
+
+  const numericFamily = await new Promise((resolve) => {
+    safeLookup('localhost', 4, (error, address, family) => resolve({ error, address, family }), true)
+  })
+  ok(
+    !numericFamily.error && numericFamily.family === 4,
+    '兼容 fetch/undici 的 numeric lookup 参数',
+    numericFamily.error && numericFamily.error.message
+  )
+
+  const privateFetchRejected = await guardedFetch('http://127.0.0.1:12345/', {}).then(
+    () => false,
+    () => true,
+  )
+  ok(privateFetchRejected, 'MCP 兼容 fetch 拒绝私网地址')
 
   console.log(`\n通过 ${passed} / ${passed + failed}`)
   if (failed) process.exit(1)

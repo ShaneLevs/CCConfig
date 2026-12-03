@@ -54,7 +54,7 @@
     },
     "subscriptionConsent": {
       "title": "Subscription usage",
-      "desc": "Allow the plugin to read local browser cookies to query usage for your subscriptions. When disabled, browser cookies are not read.",
+      "desc": "Allow the plugin to read local browser cookies or use a pasted API key to query usage for your subscriptions. When disabled, browser cookies are not read and subscription usage is not refreshed.",
       "enabled": "Subscription usage enabled",
       "disabled": "Subscription usage disabled"
     }

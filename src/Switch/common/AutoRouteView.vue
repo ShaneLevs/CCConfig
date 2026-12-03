@@ -86,6 +86,16 @@ const dispatchHint = computed(() => {
   return t('commonApp.autoRoute.dispatchHint', { baseUrl: baseUrl.value, scope });
 });
 
+const modelOptionLabel = (model) =>
+  `${model.name || model.id}${model.contextWindow ? `（${formatNumber(model.contextWindow)} ctx）` : ""}`;
+// 级联框选中后显示完整路径，历史日志也复用同一格式，避免把模型 ID 当成用户选择的目标名
+const routeTargetLabel = (providerName, modelId) => {
+  if (!providerName || !modelId) return modelId || providerName || "-";
+  const provider = providers.value.find((item) => item.name === providerName);
+  const model = ((provider && provider.models) || []).find((item) => item.id === modelId);
+  return `${providerName} / ${model ? modelOptionLabel(model) : modelId}`;
+};
+
 // 供应商 → 模型 两级级联选项，直连多选与映射目标单选共用；
 // 没有模型的供应商不出现（否则会渲染成一个可选却无模型 ID 的父节点）
 const routeOptions = computed(() =>
@@ -95,7 +105,7 @@ const routeOptions = computed(() =>
       label: p.name,
       value: p.name,
       children: (p.models || []).map((m) => ({
-        label: `${m.name || m.id}${m.contextWindow ? `（${formatNumber(m.contextWindow)} ctx）` : ""}`,
+        label: modelOptionLabel(m),
         value: `${p.name}::${m.id}`,
       })),
     }))
@@ -571,6 +581,8 @@ const formatTime = (ts) => {
 // 进行中的请求行（preload 在解析出目标模型时就插行，finish 时补 status/ms）
 const isPending = (log) => log.status === null || log.status === undefined;
 const logMs = (log) => (isPending(log) ? now.value - log.time : log.ms) + "ms";
+// 映射日志展示用户在下拉框里看到的完整目标路径；直连模式仍展示网关实际使用的模型 ID
+const logModelLabel = (log) => (log.alias ? routeTargetLabel(log.provider, log.model) : log.model || "-");
 
 // 日志行每条 usage 展示：↑输入 ↓输出 + 缓存读标记（c 前缀），悬停 title 看精确值。
 // anthropic 的 input 不含缓存，展示用总 prompt 需加回 cache_read/write（与统计口径一致）
@@ -977,9 +989,9 @@ onUnmounted(() => {
           <span class="autoroute-log-arrow">→</span>
           <Tag size="small" variant="outline" theme="warning">{{ protoLabel(log.target) }}</Tag>
         </template>
-        <span v-if="log.alias" class="autoroute-log-alias" :title="t('commonApp.autoRoute.mappingTitle', { alias: log.alias, model: log.model || '-' })">{{ log.alias }}</span>
+        <span v-if="log.alias" class="autoroute-log-alias" :title="t('commonApp.autoRoute.mappingTitle', { alias: log.alias, model: logModelLabel(log) })">{{ log.alias }}</span>
         <span v-if="log.alias" class="autoroute-log-arrow">→</span>
-        <span class="autoroute-log-model" :title="log.model || '-'" :class="{ 'is-mapped-target': log.alias }">{{ log.model || "-" }}</span>
+        <span class="autoroute-log-model" :title="logModelLabel(log)" :class="{ 'is-mapped-target': log.alias }">{{ logModelLabel(log) }}</span>
         <span v-if="log.passthrough" class="autoroute-log-flag">{{ t('commonApp.autoRoute.passthrough') }}</span>
         <Tag v-if="log.switches" size="small" variant="light" theme="warning">{{ t('commonApp.autoRoute.switchedTimes', { count: log.switches }) }}</Tag>
         <Tag v-if="isPending(log)" size="small" theme="primary" variant="light">{{ t('commonApp.autoRoute.pending') }}</Tag>

@@ -19,7 +19,7 @@
 - **API 配置管理** — 逐应用读取、保存、切换供应商配置，本工具不管理的字段原样保留（未知键往返不丢）
 - **供应商/模型主数据** — 共享的供应商与模型库（API Key AES-256-CBC 加密），支持 OpenAI Chat Completions / OpenAI Responses / Anthropic Messages / Google Generative AI 四类协议，一键下发到任意受支持的 agent
 - **本地网关** — 把选中的供应商/模型暴露在 `http://127.0.0.1:<port>`，对本机任意 agent 提供 Anthropic / OpenAI Chat / OpenAI Responses 三种协议，跨协议自动转换（含流式）；「模型映射」模式下用固定映射名（如 `pro` / `plus`）对外，每个映射名可配置最多 3 个上游模型，支持只使用第一个 / 报错自动切换 / 随机调用 / 依次调用四种调配策略（报错自动切换成功后本次网关运行期间默认使用成功的模型，网关重启后从第一个模型重新开始；只使用第一个与报错自动切换下，在用模型的序号会标绿；行内模型可拖动序号调整首选 / 降级 / 轮换顺序）；换上游只改映射，响应里的 model 也会改写成映射名（默认开，可关），所以各 agent 的使用统计显示的是映射名而不是上游真实模型名
-- **MCP 管理** — 逐应用 MCP Server 配置 + 实时工具发现画布；通用配置里的共享 MCP 按机器开关镜像写入本地 JSON 文件
+- **MCP 管理** — 逐应用 MCP Server 配置 + 实时工具发现画布；查看工具时只按已保存的服务器名读取配置，网络连接经过公网地址校验，子进程仅继承必要环境变量；通用配置里的共享 MCP 按机器开关镜像写入本地 JSON 文件
 - **Skill 与插件管理** — 从 SkillHub / 魔搭社区安装 Skill，或粘贴 skills.sh 详情页链接 / `npx skills add` 命令一键安装到 `~/.agents/skills`，并用 skills 同级的 `.disabled` 停用目录启停；管理 Claude Marketplace 插件、OpenCode plugin 数组、Pi Extension
 - **使用统计** — Token 用量、模型分布、GitHub 风格贡献墙热力图；通用统计页另有按天/按周堆叠的 Token 柱状图，可按模型或 Agent 拆分看用量构成
 - **订阅用量** — 手动添加已订阅的服务（目前 open-design），用本机浏览器的登录态代查 5 小时／周额度，同时显示在桌面版托盘面板
@@ -28,7 +28,7 @@
 
 ### 订阅用量隐私说明
 
-订阅用量功能仅在用户添加订阅后读取本机浏览器（Chrome、Edge、Brave、ego lite、Quark 等 Chromium 系应用，以及 Firefox、Safari）的 Cookie 数据库；macOS 上会通过系统 Keychain 解密对应浏览器的 Safe Storage 密钥。Cookie 仅保存在本机并以 AES-256-CBC 加密，只会发送到该订阅服务的官方域名（当前为 `open-design.ai` / `amr-api.open-design.ai`），不会上传到 CCConfig 服务器，也不会提供给任何模型供应商。用户可在「通用配置 → 订阅」删除订阅，或在设置中关闭订阅用量；关闭后不再读取浏览器 Cookie。
+订阅用量功能仅在用户添加订阅后读取本机浏览器（Chrome、Edge、Brave、ego lite、Quark 等 Chromium 系应用，以及 Firefox、Safari）的 Cookie 数据库；macOS 上会通过系统 Keychain 解密对应浏览器的 Safe Storage 密钥。Cookie 仅保存在本机并以 AES-256-CBC 加密（密钥文件 `~/.ccconfig/crypto.key`，仅本人可读写，不进入 uTools 同步），只会发送到该订阅服务的官方域名（当前为 `open-design.ai` / `amr-api.open-design.ai`），不会上传到 CCConfig 服务器，也不会提供给任何模型供应商。用户可在「通用配置 → 订阅」删除订阅，或在设置中关闭订阅用量；关闭后不再读取浏览器 Cookie。
 
 ## 支持的应用
 

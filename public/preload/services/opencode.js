@@ -114,6 +114,14 @@ const getOpencodeMcpServers = () => {
   return config.mcp || {}
 }
 
+// 供“查看工具”按名称重新读取已保存配置，避免渲染层传入可执行参数。
+const getOpencodeMcpServer = (name) => {
+  const config = readOpencodeConfig()
+  const mcp = config.mcp && typeof config.mcp === 'object' ? config.mcp : {}
+  const value = mcp[String(name || '').trim()]
+  return value && typeof value === 'object' && !Array.isArray(value) ? value : null
+}
+
 const setOpencodeMcpServer = (id, serverConfig) => {
   const config = readOpencodeConfig()
   if (!config.mcp) config.mcp = {}
@@ -679,6 +687,7 @@ module.exports = {
   setOpencodeProviders,
   removeOpencodeProvider,
   getOpencodeMcpServers,
+  getOpencodeMcpServer,
   setOpencodeMcpServer,
   removeOpencodeMcpServer,
   getOpencodePlugins,
