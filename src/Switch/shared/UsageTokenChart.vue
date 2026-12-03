@@ -432,14 +432,16 @@ watch(
 /* 左：柱状图（固定高度） 右：图例（可滚动） */
 .token-chart {
   display: grid;
-  grid-template-columns: minmax(240px, 1fr) minmax(200px, 300px);
+  grid-template-columns: minmax(0, 1fr) minmax(180px, 28%);
   gap: 20px;
   align-items: stretch;
 }
 
 @media (max-width: 860px) {
+  /* 窗口变窄时仍保持左图右图例，只压缩间距和图例栏。 */
   .token-chart {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr) minmax(150px, 34%);
+    gap: 12px;
   }
 }
 
