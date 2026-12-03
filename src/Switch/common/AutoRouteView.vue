@@ -983,22 +983,28 @@ onUnmounted(() => {
       <div class="autoroute-logs-title">{{ t('commonApp.autoRoute.recentRequests') }}</div>
       <div v-if="!status.logs.length" class="autoroute-logs-empty">{{ t('commonApp.autoRoute.noRequests') }}</div>
       <div v-for="log in status.logs" :key="log.seq" class="autoroute-log-row">
-        <span class="autoroute-log-time">{{ formatTime(log.time) }}</span>
-        <Tag size="small" variant="outline">{{ protoLabel(log.protocol) }}</Tag>
-        <template v-if="log.converted && log.target">
-          <span class="autoroute-log-arrow">→</span>
-          <Tag size="small" variant="outline" theme="warning">{{ protoLabel(log.target) }}</Tag>
-        </template>
-        <span v-if="log.alias" class="autoroute-log-alias" :title="t('commonApp.autoRoute.mappingTitle', { alias: log.alias, model: logModelLabel(log) })">{{ log.alias }}</span>
-        <span v-if="log.alias" class="autoroute-log-arrow">→</span>
-        <span class="autoroute-log-model" :title="logModelLabel(log)" :class="{ 'is-mapped-target': log.alias }">{{ logModelLabel(log) }}</span>
-        <span v-if="log.passthrough" class="autoroute-log-flag">{{ t('commonApp.autoRoute.passthrough') }}</span>
-        <Tag v-if="log.switches" size="small" variant="light" theme="warning">{{ t('commonApp.autoRoute.switchedTimes', { count: log.switches }) }}</Tag>
-        <Tag v-if="isPending(log)" size="small" theme="primary" variant="light">{{ t('commonApp.autoRoute.pending') }}</Tag>
-        <Tag v-else size="small" :theme="log.status < 400 ? 'success' : 'danger'">{{ log.status }}</Tag>
-        <span v-if="logUsage(log)" class="autoroute-log-usage" :title="logUsage(log).title">{{ logUsage(log).text }}</span>
-        <span v-if="log.error" class="autoroute-log-error" :title="log.error">{{ log.error }}</span>
-        <span class="autoroute-log-ms">{{ logMs(log) }}</span>
+        <div class="autoroute-log-main">
+          <span class="autoroute-log-time">{{ formatTime(log.time) }}</span>
+          <Tag size="small" variant="outline">{{ protoLabel(log.protocol) }}</Tag>
+          <template v-if="log.converted && log.target">
+            <span class="autoroute-log-arrow">→</span>
+            <Tag size="small" variant="outline" theme="warning">{{ protoLabel(log.target) }}</Tag>
+          </template>
+          <div class="autoroute-log-route">
+            <span v-if="log.alias" class="autoroute-log-alias" :title="t('commonApp.autoRoute.mappingTitle', { alias: log.alias, model: logModelLabel(log) })">{{ log.alias }}</span>
+            <span v-if="log.alias" class="autoroute-log-arrow">→</span>
+            <span class="autoroute-log-model" :title="logModelLabel(log)" :class="{ 'is-mapped-target': log.alias }">{{ logModelLabel(log) }}</span>
+          </div>
+          <span v-if="log.passthrough" class="autoroute-log-flag">{{ t('commonApp.autoRoute.passthrough') }}</span>
+          <Tag v-if="log.switches" size="small" variant="light" theme="warning">{{ t('commonApp.autoRoute.switchedTimes', { count: log.switches }) }}</Tag>
+        </div>
+        <div class="autoroute-log-meta">
+          <Tag v-if="isPending(log)" size="small" theme="primary" variant="light">{{ t('commonApp.autoRoute.pending') }}</Tag>
+          <Tag v-else size="small" :theme="log.status < 400 ? 'success' : 'danger'">{{ log.status }}</Tag>
+          <span v-if="logUsage(log)" class="autoroute-log-usage" :title="logUsage(log).title">{{ logUsage(log).text }}</span>
+          <span v-if="log.error" class="autoroute-log-error" :title="log.error">{{ log.error }}</span>
+          <span class="autoroute-log-ms">{{ logMs(log) }}</span>
+        </div>
       </div>
     </div>
 
