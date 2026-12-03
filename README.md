@@ -23,7 +23,7 @@
 - **Skill 与插件管理** — 从 SkillHub / 魔搭社区安装 Skill，或粘贴 skills.sh 详情页链接 / `npx skills add` 命令一键安装到 `~/.agents/skills`，并用 skills 同级的 `.disabled` 停用目录启停；管理 Claude Marketplace 插件、OpenCode plugin 数组、Pi Extension
 - **使用统计** — Token 用量、模型分布、GitHub 风格贡献墙热力图；通用统计页另有按天/按周堆叠的 Token 柱状图，可按模型或 Agent 拆分看用量构成
 - **订阅用量** — 手动添加已订阅的服务（目前 open-design），用本机浏览器的登录态代查 5 小时／周额度，同时显示在桌面版托盘面板
-- **批量编辑 / 导入导出 / 外观** — 按供应商聚合一键改 URL+Key，JSON 文件或压缩加密字符串导入导出；外观支持跟随系统 / 固定浅色 / 固定深色，深色下可选动态背景特效
+- **批量编辑 / 导入导出 / 外观** — 按供应商聚合一键改 URL+Key，支持导入导出配置字符串（字符串包含明文 API Key，请勿分享或上传）；外观支持跟随系统 / 固定浅色 / 固定深色，深色下可选动态背景特效
 - **中英双语** — 默认跟随系统语言，可在「设置 → 通用」中切换简体中文 / English
 
 ### 订阅用量隐私说明
@@ -104,12 +104,13 @@ npm run tauri:build  # 桌面版打包 → release/*.dmg（macOS）或 *-setup.e
 
 ```bash
 npm run bump -- X.Y.Z   # 同步 5 处版本号，勿手改单个文件
-npm run version:check
+npm run version:check   # 含 uTools 发版门禁：skill + 导出风险文案
 npm run i18n:check
 npm run routes:check
 npm run services:check
 npm test
 npm run build
+# 新开子代理，用 .agents/skills/utools-plugin-selfcheck 审查 dist/；有必须整改就停止发版
 # 提交本次发布改动并推送 main，然后：
 git tag vX.Y.Z && git push origin vX.Y.Z
 gh release create vX.Y.Z --generate-notes

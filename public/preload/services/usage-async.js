@@ -2,7 +2,9 @@
 // - worker 文件随 preload 源码一起发布为 services/usage-worker.js；
 // - 主线程预读 worker 需要的 DB 文档（各 agent 历史档 / Claude 热力图）作为种子传入，
 //   worker 内 db.get 命中种子、db.put 收集写队列，任务结束后主线程重放真实写库；
-// - worker 不可用（线程创建失败 / 超时 / 报错）时回退到原同步调用，行为不变只是阻塞。
+// - worker 不可用（线程创建失败 / 超时 / 报错）时只向调用方报错，绝不再回退到
+//   同步全量解析。统计页会保留已经展示的历史数据，避免一次后台线程异常把
+//   JSONL / SQLite / zstd 的全部解析工作重新压回 UI 主线程。
 //
 // 注意：主线程侧 window.utools 是真实环境；本模块只处理 agent usage 统计相关入口。
 
@@ -11,7 +13,7 @@ const db = require('./db')
 const { Worker } = require("node:worker_threads");
 const path = require("node:path");
 
-// 与 usage.js 的 AGENT_USAGE_IDS 保持一致：common 任务需要一次读取全部 agent 历史档
+// 与 usage.js 的 AGENT_USAGE_IDS 保持一致：通用统计任务需要一次读取全部 agent 历史档
 const AGENT_USAGE_IDS = [
   "claude",
   "opencode",
@@ -61,7 +63,7 @@ const ensureWorker = () => {
       } catch (e) {
         console.error("[usage-async] 重放统计落库失败:", e);
       }
-      entry.resolve(msg.stats);
+      entry.resolve(msg);
     } else {
       entry.reject(new Error(msg.error || "worker 统计失败"));
     }
@@ -113,6 +115,10 @@ const collectSeedDocs = (agent, nativeId) => {
   const ids = [];
   if (agent === "common") {
     for (const id of AGENT_USAGE_IDS) ids.push(`ccconfig_agent_usage_${id}_${nativeId}`);
+  } else if (agent === "common-collect") {
+    for (const id of AGENT_USAGE_IDS) ids.push(`ccconfig_agent_usage_${id}_${nativeId}`);
+    ids.push(`ccconfig_heatmap_${nativeId}`, `ccconfig_usage_cache_${nativeId}`);
+    ids.push(`ccconfig_dsh_usage_cache_${nativeId}`);
   } else {
     ids.push(`ccconfig_agent_usage_${agent}_${nativeId}`);
     if (agent === "claude") {
@@ -143,8 +149,8 @@ const _drain = () => {
   _worker.postMessage(next.msg);
 };
 
-// 返回 Promise<stats>；worker 路径失败时调用方负责回退
-const runInWorker = (agent, force) =>
+// 返回 Promise<stats>；worker 失败直接 reject，由页面保留旧数据。
+const runInWorker = (agent, force, options = {}) =>
   new Promise((resolve, reject) => {
     let w;
     try {
@@ -171,6 +177,7 @@ const runInWorker = (agent, force) =>
         id,
         agent,
         force: !!force,
+        includeStats: !!options.includeStats,
         seed: collectSeedDocs(agent, nid),
         home: (() => {
           try { return window.utools.getPath("home"); } catch { return "/"; }
@@ -181,40 +188,36 @@ const runInWorker = (agent, force) =>
     _drain();
   });
 
-const withFallback = (agent, force, syncFn) =>
-  runInWorker(agent, force).catch((e) => {
-    console.warn(`[usage-async] ${agent} 后台统计失败，回退同步计算:`, e.message);
-    return syncFn();
+const runUsageTask = (agent, force, options) =>
+  runInWorker(agent, force, options).catch((e) => {
+    console.warn(`[usage-async] ${agent} 后台统计失败，保留已有数据:`, e.message);
+    throw e;
   });
 
 // 对外：与同步版本同参同返回，只是异步化
 const readClaudeUsageAsync = (force) =>
-  withFallback("claude", force, () =>
-    require("./claude-usage").readClaudeUsage(force),
-  );
+  unwrapStats(() => runUsageTask("claude", force));
 
 const readOpencodeUsageAsync = () =>
-  withFallback("opencode", false, () =>
-    require("./opencode").readOpencodeUsage(),
-  );
+  unwrapStats(() => runUsageTask("opencode", false));
 
 const readPiUsageAsync = () =>
-  withFallback("pi", false, () => require("./pi").readPiUsage());
+  unwrapStats(() => runUsageTask("pi", false));
 
 const readCodexUsageAsync = () =>
-  withFallback("codex", false, () => require("./codex").readCodexUsage());
+  unwrapStats(() => runUsageTask("codex", false));
 
 // omp：会话 JSONL（含 gc 归档的 .jsonl.gz）解析走后台线程
 const readOmpUsageAsync = () =>
-  withFallback("omp", false, () => require("./omp-usage").readOmpUsage());
+  unwrapStats(() => runUsageTask("omp", false));
 
 // Kimi Code：wire.jsonl 解析（只扫 usage.record 行）走后台线程
 const readKimiUsageAsync = () =>
-  withFallback("kimi", false, () => require("./kimi-usage").readKimiUsage());
+  unwrapStats(() => runUsageTask("kimi", false));
 
 // MiniMax Code：会话 JSONL 解析走后台线程（同 Pi），不阻塞渲染层
 const readMinimaxUsageAsync = () =>
-  withFallback("minimax", false, () => require("./minimax").readMinimaxUsage());
+  unwrapStats(() => runUsageTask("minimax", false));
 
 // 快速路径：纯读落库历史重建统计（不解析源文件），供统计页进页面先展示；无历史返回 null
 const readAgentUsageFromHistory = (agent) =>
@@ -222,29 +225,36 @@ const readAgentUsageFromHistory = (agent) =>
 
 // 通用统计页快速路径：合并 13 个 agent 的历史档也放到 worker，避免大对象构建阻塞渲染层
 const readCommonUsageAsync = () =>
-  withFallback("common", false, () => require("./usage").readAllAgentUsage());
+  unwrapStats(() => runUsageTask("common", false));
+
+// 通用统计采集：13 个 agent 放进同一个 worker 任务串行执行，结果只回传轻量状态；
+// includeStats=true 时顺带返回本轮采集后的合并统计，省掉页面再排一次全量读取。
+// 独立的 readCommonUsageAsync 仍返回统计对象，保持既有 API 契约。
+const collectCommonUsageAsync = async (force = false, includeStats = false) => {
+  const msg = await runUsageTask("common-collect", force, { includeStats });
+  if (includeStats) return { ...msg.stats, collected: msg.collected || {} };
+  return msg.collected || {};
+};
+
+const unwrapStats = async (read) => (await read()).stats;
 
 const readZcodeUsageAsync = () =>
-  withFallback("zcode", false, () => require("./zcode").readZcodeUsage());
+  unwrapStats(() => runUsageTask("zcode", false));
 
 const readDshUsageAsync = (force) =>
-  withFallback("dsh", force, () => require("./dsh-usage").readDshUsage(force));
+  unwrapStats(() => runUsageTask("dsh", force));
 
 const readGrokUsageAsync = (force) =>
-  withFallback("grok", force, () => require("./grok").readGrokUsage(force));
+  unwrapStats(() => runUsageTask("grok", force));
 
 const readClineUsageAsync = (force) =>
-  withFallback("cline", force, () => require("./cline").readClineUsage(force));
+  unwrapStats(() => runUsageTask("cline", force));
 const readCommandCodeUsageAsync = (force) =>
-  withFallback("commandcode", force, () =>
-    require("./command-code").readCommandCodeUsage(force),
-  );
+  unwrapStats(() => runUsageTask("commandcode", force));
 
 // Reasonix：stats/<日期>.jsonl 逐请求结算行解析走后台线程
 const readReasonixUsageAsync = () =>
-  withFallback("reasonix", false, () =>
-    require("./reasonix-usage").readReasonixUsage(),
-  );
+  unwrapStats(() => runUsageTask("reasonix", false));
 
 // 快速路径（单 agent 页）：纯读落库历史重建统计，不解析源文件
 const readReasonixUsageFromHistory = () =>
@@ -267,4 +277,5 @@ module.exports = {
   readReasonixUsageFromHistory,
   readAgentUsageFromHistory,
   readCommonUsageAsync,
+  collectCommonUsageAsync,
 };

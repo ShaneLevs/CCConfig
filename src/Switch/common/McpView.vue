@@ -111,36 +111,34 @@ const toggleTarget = (p, checked) => {
   targetsSelected.value = [...set];
 };
 
-// 浏览选择已有文件，填入自定义输入框（路径解析在保存时统一处理，支持 ~ 前缀）
-const browseCustomFile = () => {
-  const picked = window.services.selectLocalMcpTargetFile();
-  if (picked) customInput.value = window.services.toDisplayMcpPath(picked);
-};
-
-const addCustomTarget = () => {
-  const raw = customInput.value.trim();
-  if (!raw) { MessagePlugin.warning(t('commonApp.mcp.pathRequired')); return; }
-  const abs = window.services.resolveMcpPath(raw);
-  if (!/\.json$/i.test(abs)) {
-    MessagePlugin.warning(t('commonApp.mcp.jsonOnly'));
-    return;
-  }
+// 浏览选择已有文件；preload 会记住这次授权，保存时只接受预置路径或此处选择的路径。
+const addSelectedTarget = (picked) => {
+  const abs = window.services.resolveMcpPath(picked);
   const all = [
     ...targetsInfo.value.presets.map((p) => p.path),
     ...targetsInfo.value.custom.map((p) => p.path),
   ];
   if (all.includes(abs)) {
     if (!targetsSelected.value.includes(abs)) toggleTarget(abs, true);
-    customInput.value = '';
     MessagePlugin.info(t('commonApp.mcp.alreadyInList'));
     return;
   }
   targetsInfo.value = {
     ...targetsInfo.value,
-    custom: [...targetsInfo.value.custom, { path: abs, label: window.services.toDisplayMcpPath(abs), exists: false }],
+    custom: [...targetsInfo.value.custom, { path: abs, label: window.services.toDisplayMcpPath(abs), exists: true }],
   };
   targetsSelected.value = [...targetsSelected.value, abs];
-  customInput.value = "";
+};
+
+const browseCustomFile = () => {
+  const picked = window.services.selectLocalMcpTargetFile();
+  if (!picked) return;
+  if (!/\.json$/i.test(picked)) {
+    MessagePlugin.warning(t('commonApp.mcp.jsonOnly'));
+    return;
+  }
+  customInput.value = window.services.toDisplayMcpPath(picked);
+  addSelectedTarget(picked);
 };
 
 const removeCustomTarget = (p) => {
@@ -359,15 +357,16 @@ onMounted(() => {
             v-model="customInput"
             class="mcp-targets-add-input"
             :placeholder="t('commonApp.mcp.customPlaceholder')"
+            readonly
             clearable
-            @enter="addCustomTarget"
+            @click="browseCustomFile"
           />
           <Tooltip :content="t('commonApp.mcp.selectExistingFile')" placement="top">
             <Button variant="outline" @click="browseCustomFile">
               <template #icon><FolderOpenIcon /></template>
             </Button>
           </Tooltip>
-          <Button theme="primary" @click="addCustomTarget">{{ t('common.add') }}</Button>
+          <Button theme="primary" @click="browseCustomFile">{{ t('commonApp.mcp.selectExistingFile') }}</Button>
         </div>
         <div class="mcp-targets-hint">{{ t('commonApp.mcp.jsonHint') }}</div>
       </div>

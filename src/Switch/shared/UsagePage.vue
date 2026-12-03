@@ -3,9 +3,9 @@
 // - 热力图：固定展示最近 N 周（铺满整行，GitHub 风格）
 // - Token 柱状图：按时间堆叠，可切换「模型 / Agent」两个维度（仅通用统计页传入 chart 配置）
 // - 模型使用分布：进度条相对最大值（最多的模型整条满，其余按比例）
-import { ref, shallowRef, computed, onMounted } from "vue";
+import { ref, shallowRef, computed, onMounted, onUnmounted, nextTick } from "vue";
 import { useI18n } from "vue-i18n";
-import { Card, Statistic, Empty, Button, DateRangePicker, Space, Tooltip, RadioGroup, RadioButton } from "tdesign-vue-next";
+import { Card, Statistic, Empty, Button, DateRangePicker, Space, Tooltip, RadioGroup, RadioButton, MessagePlugin } from "tdesign-vue-next";
 import {
   RefreshIcon, ArrowDownIcon, ArrowUpIcon, SumIcon,
   ChevronUpIcon, ChevronDownIcon,
@@ -44,6 +44,8 @@ const props = defineProps({
 const loading = ref(false);
 const showAllModels = ref(false);
 const dateRange = ref([]);
+// 首次进入先挂轻量骨架，下一帧再构建热力图 / 图表并启动读取。
+const contentReady = ref(false);
 // 柱状图拆分维度：按模型 / 按 Agent
 const chartDimension = ref("model");
 const chartDimensions = [
@@ -192,12 +194,38 @@ const waitForPaint = () =>
 // 先让页面骨架/加载态完成首屏，再依次读快速历史和启动重统计。
 // quickFetcher 可能是 worker 异步结果；每一步之间都让出一帧，避免同步前缀阻塞首屏。
 let loadSeq = 0;
+let frameId = 0;
+let wakeTimer = 0;
+
+const scheduleNextFrame = () =>
+  new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      resolve();
+    };
+    frameId = requestAnimationFrame(() => {
+      frameId = 0;
+      wakeTimer = setTimeout(finish, 0);
+    });
+    // 页面隐藏 / 最小化时 rAF 可能不触发，最多等 100ms 继续加载。
+    wakeTimer = setTimeout(finish, 100);
+  });
 
 const loadData = async (forceRefresh = false) => {
   const seq = ++loadSeq;
   loading.value = true;
-  await waitForPaint();
-  if (seq !== loadSeq) return;
+  if (!contentReady.value) {
+    await scheduleNextFrame();
+    if (seq !== loadSeq) return;
+    contentReady.value = true;
+    await nextTick();
+    if (seq !== loadSeq) return;
+  } else {
+    await waitForPaint();
+    if (seq !== loadSeq) return;
+  }
 
   // 快速路径：展示落库/缓存的历史数据，页面立即可交互
   if (props.quickFetcher) {
@@ -210,18 +238,19 @@ const loadData = async (forceRefresh = false) => {
   }
   if (seq !== loadSeq) return;
 
-  // 给快速数据一帧渲染时间，再启动重统计（uTools preload 内 fetcher 的同步前缀仍会占主线程）
+  // 给快速数据一帧渲染时间，再启动重统计。
   await new Promise((resolve) => setTimeout(resolve, 0));
   if (seq !== loadSeq) return;
 
   // 后台重统计：完成后自动刷新展示（仅当期间用户没有再次触发刷新时才应用，避免旧结果覆盖新数据）。
-  // 按钮转为加载态；页面上仅在没有任何可用数据时才显示「加载中」，有数据则保持展示。
+  // 失败时保留当前数据，不回退到同步全量解析，页面仍可滚动和切换。
   try {
     const r = await props.fetcher(forceRefresh);
     if (seq !== loadSeq) return; // 已有更新一次的加载，丢弃旧结果
     applyResult(r);
   } catch (e) {
     console.error("加载用量统计失败:", e);
+    if (forceRefresh || !hasAnyData.value) MessagePlugin.warning(t("usage.refreshFailed"));
   } finally {
     if (seq === loadSeq) loading.value = false;
   }
@@ -237,6 +266,11 @@ const handleRefresh = () => {
 const { autoRefreshing, refreshNow } = usePageRefresh(props.pageApp, "usage", () => loadData(false));
 
 onMounted(refreshNow);
+onUnmounted(() => {
+  loadSeq++;
+  if (frameId) cancelAnimationFrame(frameId);
+  if (wakeTimer) clearTimeout(wakeTimer);
+});
 
 defineExpose({ loadData });
 </script>
@@ -285,7 +319,7 @@ defineExpose({ loadData });
 
     <!-- 贡献墙（铺满最近 N 周） -->
     <Card :title="t('usage.heatmap')">
-      <div v-if="loading && !hasAnyData" class="empty-small">
+      <div v-if="!contentReady || (loading && !hasAnyData)" class="empty-small">
         <Empty :description="t('common.loading')" size="small" />
       </div>
       <div v-else-if="filteredData.contributions.length === 0" class="empty-small">
@@ -295,7 +329,7 @@ defineExpose({ loadData });
     </Card>
 
     <!-- Token 堆叠柱状图（仅通用统计页）：按模型 / Agent 拆分 -->
-    <Card v-if="showChart" :title="t('usage.tokenChart')">
+    <Card v-if="showChart && contentReady" :title="t('usage.tokenChart')">
       <template #actions>
         <RadioGroup v-model="chartDimension" variant="default-filled" size="small">
           <RadioButton v-for="d in chartDimensions" :key="d.value" :value="d.value">
@@ -315,7 +349,7 @@ defineExpose({ loadData });
     </Card>
 
     <!-- 模型使用分布（进度条相对最大值） -->
-    <Card :title="t('usage.modelDistribution')" class="usage-model-card">
+    <Card v-if="contentReady" :title="t('usage.modelDistribution')" class="usage-model-card">
       <template #actions>
         <span v-if="modelHint" class="model-hint">{{ modelHint }}</span>
         <Button v-if="hasMoreModels" size="small" variant="text" @click="showAllModels = !showAllModels">

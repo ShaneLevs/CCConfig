@@ -9,8 +9,9 @@ import UsagePage from "../shared/UsagePage.vue";
 
 const { t } = useI18n();
 
+// 首屏只读一次历史；重统计在同一 worker 任务里完成后顺带返回合并结果，避免再排一次全量读取。
 const fetcher = (force) =>
-  window.services.collectCommonUsageAsync(force).then(() => window.services.readCommonUsageAsync());
+  window.services.collectCommonUsageAsync(force, true);
 
 // 快速路径：纯读 DB 合并（不触发任何采集），合并动作也在后台线程执行
 const quickFetcher = () => window.services.readCommonUsageAsync();

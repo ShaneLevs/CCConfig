@@ -311,34 +311,7 @@ window.services = {
   // 「通用」统计页异步版：采集在后台线程串行执行，完成后纯读 DB 合并；
   // 任一 agent 采集失败不中断整体，只警告。force 只在用户点刷新时传 true，
   // 自动进入页面走缓存（Claude 的 signature 命中就不再全量解析 JSONL）。
-  async collectCommonUsageAsync(force = false) {
-    const collected = {}
-    const tryCollect = async (key, fn) => {
-      try {
-        const s = await fn()
-        collected[key] = (s?.contributions || []).some((d) => (d.tokens || 0) > 0)
-      } catch (e) {
-        console.warn(`[common usage] ${key} 采集失败:`, e)
-        collected[key] = false
-      }
-    }
-    await Promise.all([
-      tryCollect('claude', () => usageAsync.readClaudeUsageAsync(!!force)),
-      tryCollect('opencode', () => usageAsync.readOpencodeUsageAsync()),
-      tryCollect('pi', () => usageAsync.readPiUsageAsync()),
-      tryCollect('codex', () => usageAsync.readCodexUsageAsync()),
-      tryCollect('omp', () => usageAsync.readOmpUsageAsync()),
-      tryCollect('kimi', () => usageAsync.readKimiUsageAsync()),
-      tryCollect('minimax', () => usageAsync.readMinimaxUsageAsync()),
-      tryCollect('dsh', () => usageAsync.readDshUsageAsync()),
-      tryCollect('zcode', () => usageAsync.readZcodeUsageAsync()),
-      tryCollect('grok', () => usageAsync.readGrokUsageAsync()),
-      tryCollect('cline', () => usageAsync.readClineUsageAsync()),
-      tryCollect('commandcode', () => usageAsync.readCommandCodeUsageAsync()),
-      tryCollect('reasonix', () => usageAsync.readReasonixUsageAsync()),
-    ])
-    return collected
-  },
+  collectCommonUsageAsync: usageAsync.collectCommonUsageAsync,
   readCommonUsage: usage.readAllAgentUsage,
   // 统计页快速路径异步版：合并历史档在 worker 里做，页面首屏不被大对象构建阻塞
   readCommonUsageAsync: usageAsync.readCommonUsageAsync,

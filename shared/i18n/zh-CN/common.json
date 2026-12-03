@@ -1,5 +1,8 @@
 {
   "common": {
+    "exportPlaintextKeyTitle": "导出配置字符串",
+    "exportPlaintextKeyWarning": "导出内容包含明文 API Key。请勿分享、上传或公开这段字符串，仅在你信任的设备上自行导入。",
+    "exportPlaintextKeyConfirm": "仍要复制",
     "save": "保存",
     "saving": "保存中...",
     "cancel": "取消",

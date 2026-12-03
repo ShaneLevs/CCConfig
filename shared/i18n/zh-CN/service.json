@@ -13,6 +13,7 @@
       "writeDbFailed": "写入 uTools DB 失败: {message}",
       "mcpKeepOneLocation": "请至少保留一个本地存放位置（否则本地端将无文件可写）",
       "mcpOnlyJson": "仅支持 .json 文件，以下路径非法：{paths}",
+      "mcpTargetNotAuthorized": "以下 MCP 路径未经系统文件选择器授权：{paths}",
       "mcpServerNotFound": "服务器 {name} 不存在",
       "selectMcpConfigTitle": "选择 MCP 配置文件",
       "mcpConfigFilterName": "MCP 配置 (*.json)",

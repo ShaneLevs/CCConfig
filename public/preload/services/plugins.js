@@ -6,7 +6,8 @@ const { t } = require('./i18n')
 const { isDirEntry, isFileEntry } = require('./fs-utils')
 
 const HOME = () => require('os').homedir()
-const PLUGINS_DIR = () => path.join(HOME(), '.claude', 'plugins')
+const CLAUDE_CONFIG_DIR = () => process.env.CLAUDE_CONFIG_DIR || path.join(HOME(), '.claude')
+const PLUGINS_DIR = () => path.join(CLAUDE_CONFIG_DIR(), 'plugins')
 const KNOWN_MARKETPLACES_PATH = () => path.join(PLUGINS_DIR(), 'known_marketplaces.json')
 const PLUGIN_CMD_TIMEOUT = 30_000 // 30 秒超时
 
@@ -475,14 +476,15 @@ const openPluginsDir = () => {
 
 const getInstalledPluginComponents = (installPath, pluginName) => {
   try {
-    // 优先使用 installPath，否则尝试默认路径 ~/.claude/plugins/<name>/
-    let dir = installPath || null
+    // 渲染层路径仅作候选；最终目录必须位于 Claude 配置目录下的 plugins 内。
+    const root = path.resolve(PLUGINS_DIR())
+    let dir = installPath ? path.resolve(installPath) : null
     if (!dir || !fs.existsSync(dir)) {
-      if (pluginName) {
-        dir = path.join(PLUGINS_DIR(), pluginName)
-      }
+      if (pluginName) dir = path.join(root, pluginName)
     }
     if (!dir || !fs.existsSync(dir)) return null
+    const rel = path.relative(root, path.resolve(dir))
+    if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return null
     return discoverPluginComponents(dir, null)
   } catch { return null }
 }

@@ -159,8 +159,25 @@ function injectAppShimPlugin() {
   }
 }
 
+// TDesign 的通用 <t-icon> 默认会从 tdesign.gtimg.com 动态加载图标脚本。
+// 项目只使用随包 SVG 图标，构建时关闭这一默认值，避免被误触发运行时外链。
+const disableTDesignIconCdnPlugin = {
+  name: 'disable-tdesign-icon-cdn',
+  enforce: 'pre',
+  resolveId(source, importer) {
+    if (
+      source === './props/props.js' &&
+      /tdesign-icons-vue-next\/esm\/svg-sprite\//.test((importer || '').replace(/\\/g, '/'))
+    ) {
+      return path.resolve(__dirname, 'scripts/tdesign-icon-svg-props.mjs')
+    }
+    return null
+  },
+}
+
 export default defineConfig({
   plugins: [
+    disableTDesignIconCdnPlugin,
     vue(),
     bundlePreloadPlugin(),
     injectAppShimPlugin(),

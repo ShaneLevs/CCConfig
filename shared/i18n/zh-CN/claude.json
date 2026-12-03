@@ -7,7 +7,6 @@
       "switched": "配置已切换",
       "switchFailed": "切换失败",
       "noExport": "没有可导出的配置",
-      "copiedToClipboard": "配置已复制到剪贴板",
       "enterImportString": "请输入配置字符串",
       "invalidImportString": "配置字符串格式不正确",
       "importSuccess": "成功导入 {count} 个配置",

@@ -47,7 +47,6 @@
       "importPlaceholder": "Paste an exported common library string",
       "importHint": "Providers with the same name are skipped; the rest are merged in (including models and API keys)",
       "nothingToExport": "No providers to export",
-      "exported": "Common library copied to clipboard",
       "importInputRequired": "Enter a common library string",
       "importInvalid": "The common library string is not valid",
       "importSuccess": "{count} provider imported | {count} providers imported",
@@ -200,7 +199,7 @@
       "addCustomTitle": "Add a custom path",
       "customPlaceholder": "e.g. ~/my-agent/mcp.json (only .json, supports the ~ prefix)",
       "selectExistingFile": "Select an existing file",
-      "jsonHint": "Only .json files are allowed. Prefer .mcp.json or mcp.json as the filename; missing directories are created automatically"
+      "jsonHint": "Only .json files are allowed. Add custom paths through \"Select an existing file\" so they are authorized; prefer .mcp.json or mcp.json as the filename; missing directories are created automatically"
     },
     "skill": {
       "tipPrefix": "Skills under ",

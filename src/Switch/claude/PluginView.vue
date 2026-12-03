@@ -35,6 +35,7 @@ const { t } = useI18n();
 const activeTab = ref("installed"); // installed | browse | marketplace
 const loading = ref(false);
 const operationLoading = ref(null);
+const pluginsDir = ref("");
 
 // ==================== Marketplace（仓库管理子组件自持数据） ====================
 const mpManagerRef = ref(null);
@@ -118,6 +119,7 @@ const enrichedInstalledPlugins = computed(() => {
 
 const loadInstalledPlugins = () => {
   try {
+    pluginsDir.value = window.services.getPluginsDir() || "";
     installedPlugins.value = window.services.listInstalledPlugins();
   } catch (e) {
     console.error("加载已安装插件失败:", e);
@@ -242,7 +244,7 @@ onMounted(() => {
     <div class="plugin-header">
       <span class="plugin-tip">
         {{ t('claude.plugin.tip') }}
-        <span class="hint-link" @click="handleOpenPluginsDir">~/.claude/plugins</span>
+        <span class="hint-link" @click="handleOpenPluginsDir">{{ pluginsDir || t("common.loading") }}</span>
       </span>
       <div class="plugin-actions">
         <Tooltip :content="t('claude.plugin.refreshAll')" placement="top">

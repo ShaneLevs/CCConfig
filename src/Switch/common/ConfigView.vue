@@ -398,14 +398,24 @@ const copyText = (text) => {
   MessagePlugin.success(t('common.copied'));
 };
 
-// ==================== 导入 / 导出（与 Claude Code 配置页同一套压缩 + 混淆字符串机制） ====================
+// ==================== 导入 / 导出（可逆配置字符串；导出含明文 API Key） ====================
 const showImportDialog = ref(false);
+const showExportDialog = ref(false);
 const importString = ref("");
+
+const openExportDialog = () => {
+  if (!providers.value.length) {
+    MessagePlugin.warning(t('commonApp.config.nothingToExport'));
+    return;
+  }
+  showExportDialog.value = true;
+};
 
 const handleExport = () => {
   if (!providers.value.length) return MessagePlugin.warning(t('commonApp.config.nothingToExport'));
   window.utools.copyText(window.services.encryptString(window.services.compressConfigs(providers.value)));
-  MessagePlugin.success(t('commonApp.config.exported'));
+  showExportDialog.value = false;
+  MessagePlugin.warning(t('common.exportPlaintextKeyWarning'));
 };
 
 const openImportDialog = () => { importString.value = ""; showImportDialog.value = true; };
@@ -453,7 +463,7 @@ onMounted(refresh);
         {{ t('commonApp.config.tip') }}
       </span>
       <div class="common-config-actions">
-        <Button size="small" variant="outline" @click="handleExport">
+        <Button size="small" variant="outline" @click="openExportDialog">
           <template #icon><DownloadIcon /></template> {{ t('commonApp.config.export') }}
         </Button>
         <Button size="small" variant="outline" @click="openImportDialog">
@@ -759,6 +769,16 @@ onMounted(refresh);
       :providers="providers"
       :initial-keys="dispatchInitialKeys"
     />
+
+    <Dialog
+      v-model:visible="showExportDialog"
+      :header="t('common.exportPlaintextKeyTitle')"
+      width="480px"
+      :confirm-btn="{ content: t('common.exportPlaintextKeyConfirm'), theme: 'warning' }"
+      @confirm="handleExport"
+    >
+      <p class="plaintext-export-warning">{{ t('common.exportPlaintextKeyWarning') }}</p>
+    </Dialog>
 
     <Dialog v-model:visible="showImportDialog" :header="t('commonApp.config.importTitle')" @confirm="handleImport" width="480px">
       <div class="common-edit-form">

@@ -278,6 +278,31 @@ const DOC_MCP_STATE = "ccconfig_mcp_local_state";
 
 const mcpHomePath = () => window.utools.getPath("home");
 
+// 自定义 MCP 目标只能由系统文件选择器授权；短时保留选择结果供设置弹窗保存，
+// 不把“任意 ~ 下 .json”作为可写入口暴露给渲染层。
+const PICKED_MCP_TARGETS_TTL_MS = 10 * 60 * 1000;
+let pickedMcpTargets = new Map();
+
+const rememberPickedMcpTarget = (filePath) => {
+  const now = Date.now();
+  for (const [p, exp] of pickedMcpTargets) {
+    if (exp <= now) pickedMcpTargets.delete(p);
+  }
+  if (filePath) pickedMcpTargets.set(path.resolve(filePath), now + PICKED_MCP_TARGETS_TTL_MS);
+};
+
+const isAuthorizedMcpTarget = (filePath) => {
+  const resolved = path.resolve(filePath);
+  if (MCP_LOCAL_PRESETS().includes(resolved)) return true;
+  const exp = pickedMcpTargets.get(resolved);
+  if (!exp) return false;
+  if (exp <= Date.now()) {
+    pickedMcpTargets.delete(resolved);
+    return false;
+  }
+  return true;
+};
+
 // 预置的常见本地 MCP 配置路径（~/.mcp.json 排首位：兼容旧默认位置，读取合并优先级最高）
 const MCP_LOCAL_PRESETS = () => {
   const home = mcpHomePath();
@@ -380,6 +405,14 @@ const saveLocalMcpTargets = (paths) => {
       (Array.isArray(paths) ? paths : []).map(resolveMcpPath).filter(Boolean),
     ),
   ];
+  const unauthorized = list.filter((p) => !isAuthorizedMcpTarget(p));
+  if (unauthorized.length) {
+    throw new Error(
+      t("service.common.mcpTargetNotAuthorized", {
+        paths: unauthorized.map(toDisplayMcpPath).join(t("service.common.listSeparator")),
+      }),
+    );
+  }
   if (list.length === 0)
     throw new Error(t("service.common.mcpKeepOneLocation"));
   // 写入逻辑用严格 JSON.parse，非 JSON 文件会被整文件覆盖破坏 → 仅允许 .json
@@ -432,11 +465,16 @@ const selectLocalMcpTargetFile = () => {
       ],
     });
     const picked = Array.isArray(result) && result.length ? result[0] : null;
-    if (picked && !/\.json$/i.test(picked)) {
-      console.error("仅支持 .json 文件:", picked);
+    if (!picked) return null;
+    let resolved;
+    try {
+      resolved = resolveMcpPath(picked);
+    } catch (e) {
+      console.error("MCP 配置文件路径无效:", picked, e);
       return null;
     }
-    return picked;
+    rememberPickedMcpTarget(resolved);
+    return resolved;
   } catch (e) {
     console.error("选择 MCP 配置文件失败:", e);
     return null;

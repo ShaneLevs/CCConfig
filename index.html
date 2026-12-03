@@ -3,6 +3,8 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- 防止导出配置字符串里的长 Key 被浏览器自动识别成邮箱/电话；不改变原字符串。 -->
+    <meta name="format-detection" content="email=no,telephone=no" />
   </head>
   <body>
     <div id="app"></div>

@@ -132,8 +132,8 @@ const {
 } = useConfigColumns(savedConfigs);
 
 const {
-  showImportStringDialog, importString,
-  handleExportAsString, openImportStringDialog, handleImportFromString,
+  showExportDialog, showImportStringDialog, importString,
+  openExportDialog, handleExportAsString, openImportStringDialog, handleImportFromString,
 } = useConfigImportExport(savedConfigs, loadSavedConfigs);
 
 const maskKey = (key) => {
@@ -415,7 +415,7 @@ onMounted(() => { loadCurrentConfig(); checkFirstOpen(); refresh(); loadExtraFie
     <div class="section-header">
       <span class="section-tip">{{ t('claude.config.editDirectly') }} <span class="hint-link" @click="openSettingsFile">settings.json</span><span class="section-tip-divider">|</span><Checkbox v-model="skipLogin" @change="toggleSkipLogin" class="skip-login-checkbox">{{ t('claude.config.skipLogin') }}</Checkbox></span>
       <Space size="small">
-        <Button size="small" variant="outline" @click="handleExportAsString"><template #icon><DownloadIcon /></template> {{ t('claude.config.export') }}</Button>
+        <Button size="small" variant="outline" @click="openExportDialog"><template #icon><DownloadIcon /></template> {{ t('claude.config.export') }}</Button>
         <Button size="small" variant="outline" @click="openImportStringDialog"><template #icon><UploadIcon /></template> {{ t('claude.config.import') }}</Button>
         <Button size="small" theme="primary" @click="openCreateDialog"><template #icon><AddIcon /></template> {{ t('claude.config.create') }}</Button>
         <Tooltip :content="t('common.refresh')" placement="top"><Button size="small" variant="outline" :loading="loading" @click="refresh"><template #icon><RefreshIcon /></template></Button></Tooltip>
@@ -492,6 +492,16 @@ onMounted(() => { loadCurrentConfig(); checkFirstOpen(); refresh(); loadExtraFie
       :extra-field-key-options="extraFieldKeyOptions"
       @save="saveConfig"
     />
+
+    <Dialog
+      v-model:visible="showExportDialog"
+      :header="t('common.exportPlaintextKeyTitle')"
+      width="480px"
+      :confirm-btn="{ content: t('common.exportPlaintextKeyConfirm'), theme: 'warning' }"
+      @confirm="handleExportAsString"
+    >
+      <p class="plaintext-export-warning">{{ t('common.exportPlaintextKeyWarning') }}</p>
+    </Dialog>
 
     <Dialog v-model:visible="showImportStringDialog" :header="t('claude.config.importFromString')" @confirm="handleImportFromString" width="480px">
       <div class="form"><div class="form-item-vertical"><label>{{ t('claude.config.configString') }}</label><Textarea v-if="showImportStringDialog" v-model="importString" :placeholder="t('claude.config.pasteConfigString')" :autosize="{ minRows: 4, maxRows: 8 }" /></div></div>

@@ -13,6 +13,7 @@
       "writeDbFailed": "Failed to write to uTools DB: {message}",
       "mcpKeepOneLocation": "Keep at least one local location, otherwise there will be no local file to write to",
       "mcpOnlyJson": "Only .json files are supported. Invalid paths: {paths}",
+      "mcpTargetNotAuthorized": "These MCP paths were not authorized by the system file picker: {paths}",
       "mcpServerNotFound": "Server {name} not found",
       "selectMcpConfigTitle": "Select MCP config file",
       "mcpConfigFilterName": "MCP config (*.json)",

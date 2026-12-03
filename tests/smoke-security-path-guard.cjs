@@ -27,6 +27,8 @@ global.window = {
   },
 }
 
+process.env.HOME = home
+process.env.CLAUDE_CONFIG_DIR = path.join(home, '.claude')
 process.env.CCCONFIG_LOCALE = 'zh-CN'
 process.env.GROK_HOME = path.join(home, '.grok')
 process.env.CLINE_DIR = path.join(home, '.cline')
@@ -38,6 +40,7 @@ const opencode = require('../public/preload/services/opencode')
 const grok = require('../public/preload/services/grok')
 const cline = require('../public/preload/services/cline')
 const commandCode = require('../public/preload/services/command-code')
+const plugins = require('../public/preload/services/plugins')
 const common = require('../public/preload/services/common')
 const skillsInstall = require('../public/preload/services/skills-install')
 const { rmEntry } = require('../public/preload/services/fs-utils')
@@ -135,7 +138,31 @@ console.log('3. 项目 Skill 路径必须已登记')
   ok(result && result.success === false, '拒绝 .claude 软链到项目外的目录')
 }
 
-console.log('4. rmEntry 根目录约束')
+console.log('4. 插件组件与 MCP 自定义目标路径限制')
+{
+  const pluginRoot = path.join(home, '.claude', 'plugins')
+  const pluginDir = path.join(pluginRoot, 'repos', 'demo')
+  fs.mkdirSync(path.join(pluginDir, 'skills', 'local-skill'), { recursive: true })
+  fs.mkdirSync(path.join(pluginDir, 'commands'), { recursive: true })
+  fs.writeFileSync(path.join(pluginDir, 'commands', 'hello.md'), '# hello\n', 'utf-8')
+  fs.writeFileSync(path.join(pluginDir, '.mcp.json'), JSON.stringify({ safe: {} }), 'utf-8')
+  const inside = plugins.getInstalledPluginComponents(pluginDir, 'demo')
+  ok(!!inside && inside.commands.includes('hello'), '插件组件可读插件目录内路径')
+  ok(inside && inside.mcpServers.includes('safe'), '插件组件可读 .mcp.json 键名')
+  const outsidePlugin = path.join(home, 'outside-plugin')
+  fs.mkdirSync(path.join(outsidePlugin, '.claude-plugin'), { recursive: true })
+  fs.writeFileSync(path.join(outsidePlugin, '.mcp.json'), JSON.stringify({ leaked: {} }), 'utf-8')
+  ok(plugins.getInstalledPluginComponents(outsidePlugin, 'demo') === null, '插件组件拒绝插件目录外路径')
+
+  const preset = path.join(home, '.mcp.json')
+  const arbitrary = path.join(home, 'arbitrary.json')
+  let rejected = false
+  try { common.saveLocalMcpTargets([preset, arbitrary]) } catch { rejected = true }
+  ok(rejected, 'MCP 保存拒绝未经文件选择器授权的任意路径')
+  ok(!fs.existsSync(arbitrary), 'MCP 未写入未经授权的 JSON')
+}
+
+console.log('5. rmEntry 根目录约束')
 {
   const root = path.join(home, '.claude', 'skills')
   let rejected = false
@@ -144,7 +171,7 @@ console.log('4. rmEntry 根目录约束')
   ok(fs.existsSync(path.join(outside, 'keep.txt')), 'rmEntry 未删除根目录外文件')
 }
 
-console.log('5. 技能安装 completeInstall 校验')
+console.log('6. 技能安装 completeInstall 校验')
 {
   const extract = path.join(tempDir, 'ccconfig-skill-install', 'valid-skill')
   fs.mkdirSync(extract, { recursive: true })

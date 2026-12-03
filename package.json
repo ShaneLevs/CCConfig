@@ -45,7 +45,7 @@
   "scripts": {
     "dev": "vite",
     "postinstall": "node scripts/install-preload-deps.mjs",
-    "build": "npm run version:check && npm run i18n:check && npm run routes:check && npm run services:check && vite build",
+    "build": "npm run version:check && npm run i18n:check && npm run routes:check && npm run services:check && vite build && node scripts/check-utools-release.mjs --dist",
     "build:app": "npm run version:check && npm run i18n:check && npm run routes:check && npm run services:check && cross-env CCCONFIG_TARGET=app vite build && node scripts/prepare-sidecar.mjs",
     "tauri:dev": "npm run build:app && tauri dev",
     "tauri:build": "npm run build:app && tauri build && node scripts/collect-release.mjs",

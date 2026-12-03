@@ -47,7 +47,6 @@
       "importPlaceholder": "粘贴导出的通用库字符串",
       "importHint": "同名供应商会跳过，其余自动合并导入（含模型与 API Key）",
       "nothingToExport": "没有可导出的供应商",
-      "exported": "通用库已复制到剪贴板",
       "importInputRequired": "请输入通用库字符串",
       "importInvalid": "通用库字符串格式不正确",
       "importSuccess": "成功导入 {count} 个供应商",
@@ -200,7 +199,7 @@
       "addCustomTitle": "添加自定义路径",
       "customPlaceholder": "如 ~/my-agent/mcp.json（仅支持 .json，支持 ~ 前缀）",
       "selectExistingFile": "选择已有文件",
-      "jsonHint": "仅限 .json 文件，建议文件名使用 .mcp.json 或 mcp.json，所在目录不存在时会自动创建"
+      "jsonHint": "仅限 .json 文件；自定义路径必须通过「选择已有文件」授权后添加，建议文件名使用 .mcp.json 或 mcp.json，所在目录不存在时会自动创建"
     },
     "skill": {
       "tipPrefix": "展示 ",

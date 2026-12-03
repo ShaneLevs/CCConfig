@@ -80,6 +80,15 @@ const ok = (cond, name) => {
   ok(common.contributions.find((d) => d.date === '2026-01-06')?.tokens === 1530, 'common worker 合并 ZCode 历史档')
   ok(allDocsCalls === 0, `统计任务不再全库 allDocs（allDocsCalls=${allDocsCalls}）`)
 
+  // ==================== 通用统计采集：单个 worker 任务 + 可选合并结果 ====================
+  const collectedOnly = await usageAsync.collectCommonUsageAsync(false, false)
+  ok(typeof collectedOnly?.dsh === 'boolean', 'common collect 默认回传轻量采集状态')
+  ok(!Array.isArray(collectedOnly?.contributions), 'common collect 默认不回传完整统计对象')
+  const collectedWithStats = await usageAsync.collectCommonUsageAsync(false, true)
+  ok(collectedWithStats.collected?.dsh === true, 'common collect 附带采集状态')
+  ok(collectedWithStats.contributions.find((d) => d.date === '2026-01-05')?.tokens === 1070,
+    'common collect 同一任务附带合并结果，省去二次全量读取')
+
   // ==================== Claude：真实 JSONL 解析 + 落库写队列重放 ====================
   const stats4 = await usageAsync.readClaudeUsageAsync()
   const day4 = stats4.contributions.find(d => d.tokens > 0)

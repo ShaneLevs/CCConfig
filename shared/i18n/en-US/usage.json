@@ -4,6 +4,7 @@
     "emptyDescription": "No usage data",
     "commonTip": "Combined usage",
     "commonEmptyHint": "No usage found. Re-open this page or hit refresh after you generate some usage.",
+    "refreshFailed": "Failed to refresh usage. Showing the existing data.",
     "statTotal": "Total tokens",
     "statInput": "Input tokens (incl. cache)",
     "statOutput": "Output tokens",

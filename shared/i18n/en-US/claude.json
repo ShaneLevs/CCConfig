@@ -7,7 +7,6 @@
       "switched": "Config switched",
       "switchFailed": "Failed to switch config",
       "noExport": "No configs to export",
-      "copiedToClipboard": "Config copied to clipboard",
       "enterImportString": "Enter a config string",
       "invalidImportString": "Invalid config string",
       "importSuccess": "Imported {count} config | Imported {count} configs",

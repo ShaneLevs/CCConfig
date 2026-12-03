@@ -19,7 +19,7 @@ npm run bump -- 1.0.2  # 同步 5 处版本号，勿手改单个文件
 
 提交前缀：`feat:` / `fix:` / `style:` / `docs:` / `refactor:` + 中文描述。`origin` 为 ShaneLevs/CCConfig，日常直接提交 `main`。
 
-版本号落点：`package.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`、`public/plugin.json`。`scripts/version-files.mjs` 是唯一清单。发版顺序：`bump` → `version:check` → 提交推送 → 小写 `vX.Y.Z` tag → `gh release create --generate-notes`。Release 发布后 CI 用 macOS / Windows runner 构建 dmg 与 NSIS exe 并覆盖上传同名资产；workflow 必须已在 `main`。uTools 仍手动上传 `dist/`。tag 必须等于 `v` + `package.json` 版本。CI 失败可 `gh run rerun <id> --failed`；兜底本地 `tauri:build` 后 `gh release upload --clobber`。
+版本号落点：`package.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`、`public/plugin.json`。`scripts/version-files.mjs` 是唯一清单。发版顺序：`bump` → `version:check`（含 uTools 发版门禁）→ `npm run build` → **新开子代理**使用 `.agents/skills/utools-plugin-selfcheck/SKILL.md` 审查 `dist/`（只读、不执行插件代码；报告有「必须整改」即停止发版）→ 提交推送 → 小写 `vX.Y.Z` tag → `gh release create --generate-notes`。每次 Release 都重新开子代理，不复用上一版结论。Release 发布后 CI 用 macOS / Windows runner 构建 dmg 与 NSIS exe 并覆盖上传同名资产；workflow 必须已在 `main`。uTools 仍手动上传 `dist/`。tag 必须等于 `v` + `package.json` 版本。CI 失败可 `gh run rerun <id> --failed`；兜底本地 `tauri:build` 后 `gh release upload --clobber`。
 
 自动更新（设置 → 关于）依赖 GitHub Release 的 `latest.json` 与签名更新包。CI 需要 Secret `TAURI_SIGNING_PRIVATE_KEY`（私钥有密码时再加 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`）；未配置时跳过更新包、普通安装包照常发布。公钥在 `src-tauri/tauri.conf.json` 的 `plugins.updater.pubkey`，私钥与公钥必须成对，丢失私钥后只能换新密钥并让用户重新安装一次。
 
@@ -41,6 +41,7 @@ npm run bump -- 1.0.2  # 同步 5 处版本号，勿手改单个文件
 - **Codex**：只写当前 Codex 识别的字段。0.166 起 `wire_api` 只能是 `responses`，`chat` 会让整份配置加载失败；认证只写 `forced_login_method = "api"`，不要再写已删除的 `preferred_auth_method`。`base_url` 必须停在版本段，统一走 `normalizeCodexBaseUrl`。目录为空时绝不能设置 `model_catalog_json`（Codex 会拒绝加载）。`config.toml` 和 `models.json` 新写/改写后权限为 `0600`。模型目录条目缺失 `display_name`、`supported_reasoning_levels`、`shell_type`、`visibility`、`truncation_policy` 等字段会导致整份目录失败；档位键必须是 `effort`。使用统计读 `CODEX_HOME/sessions/**/*.jsonl` 的 `token_usage_record`，旧格式只读 `token_count.last_token_usage`，禁止累加 `total_token_usage`。改完跑 `node tests/smoke-codex-test.cjs`。
 - **Cline**：`providers.json` 由 zod 严格校验。`version` 必须为字面量 `1`；`updatedAt` 必须是 ISO datetime；`tokenSource` 仅 `manual|oauth|migration`；`reasoning.effort` 仅 `none|minimal|low|medium|high|xhigh|max`；`settings.provider` 必须等于条目键；权限 `0600`。判废条目会被静默丢弃并回落内置账号，读侧用 `effectiveLastUsedProvider` + `checkProviderEntry`，写侧拒绝把判废条目设为当前。解析失败必须抛错中止。`models.json` 与 `providers.json` 是独立信封。改完跑 `tests/smoke-cline-test.cjs`。
 - 其他 Agent 的配置路径、字段、历史和兼容规则统一维护在 `docs/architecture.md`；README 只保留概览。
+- **插件目录**：Claude 插件位于 `CLAUDE_CONFIG_DIR/plugins`，未设置时默认 `~/.claude/plugins`；`plugins.js` 的安装、列表、组件详情都必须以此根目录为准。渲染层传入的 `installPath` 只能作为根内候选，不得读写根外目录。
 
 ## Agent 启停与语言
 

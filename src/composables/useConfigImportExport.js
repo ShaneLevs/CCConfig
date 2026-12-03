@@ -5,9 +5,17 @@ import { t } from "../i18n";
 export function useConfigImportExport(savedConfigs, loadSavedConfigs) {
   const showImportStringDialog = ref(false);
   const importString = ref("");
+  const showExportDialog = ref(false);
+
+  const openExportDialog = () => {
+    if (!savedConfigs.value.length) {
+      MessagePlugin.warning(t("claude.config.noExport"));
+      return;
+    }
+    showExportDialog.value = true;
+  };
 
   const handleExportAsString = () => {
-    if (!savedConfigs.value.length) return MessagePlugin.warning(t("claude.config.noExport"));
     const keyDict = new Map(), urlDict = new Map(), list = [];
     savedConfigs.value.forEach((c, i) => {
       const idx = i + 1, cfg = {};
@@ -23,7 +31,8 @@ export function useConfigImportExport(savedConfigs, loadSavedConfigs) {
       list.push(cfg);
     });
     window.utools.copyText(window.services.encryptString(window.services.compressConfigs(list)));
-    MessagePlugin.success(t("claude.config.copiedToClipboard"));
+    showExportDialog.value = false;
+    MessagePlugin.warning(t("common.exportPlaintextKeyWarning"));
   };
 
   const openImportStringDialog = () => { importString.value = ""; showImportStringDialog.value = true; };
@@ -82,8 +91,10 @@ export function useConfigImportExport(savedConfigs, loadSavedConfigs) {
   };
 
   return {
+    showExportDialog,
     showImportStringDialog,
     importString,
+    openExportDialog,
     handleExportAsString,
     openImportStringDialog,
     handleImportFromString,

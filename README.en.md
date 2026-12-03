@@ -23,7 +23,7 @@ It gives fifteen AI coding CLIs a single place to manage API providers, models, 
 - **Skill & plugin management** — install skills from SkillHub / ModelScope, or paste a skills.sh skill page URL / `npx skills add` command to install into `~/.agents/skills`; toggle them via the `.disabled` mechanism; manage Claude Marketplace plugins, OpenCode plugin arrays and Pi extensions
 - **Usage analytics** — token usage, model distribution and GitHub-style contribution heatmaps, aggregated across agents in one view
 - **Subscription quota** — manually add services you subscribe to (open-design today), read their 5-hour / weekly quota with your local browser's sign-in and mirror it into the desktop menu bar
-- **Batch edit, import/export, appearance** — one-click URL+key updates per provider group, JSON file or obfuscated-string transfer, and a three-mode appearance setting (follow system / light / dark) with optional dark-mode animated backgrounds
+- **Batch edit, import/export, appearance** — one-click URL+key updates per provider group, configuration-string import/export (the string contains plaintext API keys; do not share or upload it), and a three-mode appearance setting (follow system / light / dark) with optional dark-mode animated backgrounds
 - **Bilingual UI** — Simplified Chinese and English, follows the system language by default and can be switched in Settings → General
 
 ### Subscription privacy notice
@@ -104,12 +104,13 @@ Both builds share `src/` and `public/preload/`; only the shell differs. Architec
 
 ```bash
 npm run bump -- X.Y.Z   # updates all 5 version files; do not edit them by hand
-npm run version:check
+npm run version:check   # includes the uTools release gate: skill + export-risk copy
 npm run i18n:check
 npm run routes:check
 npm run services:check
 npm test
 npm run build
+# spawn a fresh subagent to audit dist/ with .agents/skills/utools-plugin-selfcheck; stop if it reports required fixes
 # commit the release changes, push main, then:
 git tag vX.Y.Z && git push origin vX.Y.Z
 gh release create vX.Y.Z --generate-notes

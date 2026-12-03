@@ -135,9 +135,37 @@ const markTabVisited = (app, tab) => {
 
 const isTabVisited = (app, tab) => visitedTabs.value.has(`${app}:${tab}`);
 
+// 已访问和已挂载分开：顶部高亮先按 activeTab 提交，统计页再延后一帧挂载。
+// 统计页首次要创建 365 格热力图、图表和卡片；若与点击落在同一轮 render，
+// uTools WebView 会等大 DOM 建完才绘制，表现为顶栏仍停在旧高亮。
+const mountedTabs = ref(new Set(["claude:config"]));
+let mountFrame = 0;
+let mountTimer = 0;
+
+const isTabMounted = (app, tab) => mountedTabs.value.has(`${app}:${tab}`);
+
+const mountVisitedTabsAfterPaint = () => {
+  if (mountFrame) cancelAnimationFrame(mountFrame);
+  if (mountTimer) clearTimeout(mountTimer);
+  const commit = () => {
+    mountFrame = 0;
+    mountTimer = 0;
+    if (mountedTabs.value.size === visitedTabs.value.size) return;
+    mountedTabs.value = new Set(visitedTabs.value);
+  };
+  if (typeof requestAnimationFrame === "function") {
+    mountFrame = requestAnimationFrame(() => {
+      mountTimer = setTimeout(commit, 0);
+    });
+  } else {
+    mountTimer = setTimeout(commit, 0);
+  }
+};
+
 // 标签页/应用切换时自动标记已访问，保持组件不销毁
 watch([activeTab, activeApp], () => {
   markTabVisited(activeApp.value, activeTab.value);
+  mountVisitedTabsAfterPaint();
 });
 
 const appLabel = computed(
@@ -231,6 +259,8 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+  if (mountFrame) cancelAnimationFrame(mountFrame);
+  if (mountTimer) clearTimeout(mountTimer);
   window.removeEventListener("resize", updateAgentRail);
   window.removeEventListener("ccconfig-main-shown", checkForUpdate);
 });
@@ -310,7 +340,7 @@ onUnmounted(() => {
           :active-tab="activeTab"
         />
         <CommonUsageView
-          v-if="isTabVisited('common', 'usage')"
+          v-if="isTabVisited('common', 'usage') && isTabMounted('common', 'usage')"
           v-show="activeApp === 'common' && activeTab === 'usage'"
         />
       </template>
@@ -319,7 +349,7 @@ onUnmounted(() => {
       <template v-if="isAppReady('claude')">
         <ConfigView v-if="activeApp === 'claude' && activeTab === 'config'" />
         <UsageView
-          v-if="isTabVisited('claude', 'usage')"
+          v-if="isTabVisited('claude', 'usage') && isTabMounted('claude', 'usage')"
           v-show="activeApp === 'claude' && activeTab === 'usage'"
         />
         <McpView
@@ -341,7 +371,7 @@ onUnmounted(() => {
       <template v-if="isAppReady('pi')">
         <PiConfigView v-if="activeApp === 'pi' && activeTab === 'config'" />
         <PiUsageView
-          v-if="isTabVisited('pi', 'usage')"
+          v-if="isTabVisited('pi', 'usage') && isTabMounted('pi', 'usage')"
           v-show="activeApp === 'pi' && activeTab === 'usage'"
         />
         <PiMcpView
@@ -376,7 +406,7 @@ onUnmounted(() => {
           v-show="activeApp === 'opencode' && activeTab === 'plugin'"
         />
         <OpenCodeUsageView
-          v-if="isTabVisited('opencode', 'usage')"
+          v-if="isTabVisited('opencode', 'usage') && isTabMounted('opencode', 'usage')"
           v-show="activeApp === 'opencode' && activeTab === 'usage'"
         />
       </template>
@@ -385,7 +415,7 @@ onUnmounted(() => {
       <template v-if="isAppReady('omp')">
         <OmpConfigView v-if="activeApp === 'omp' && activeTab === 'config'" />
         <OmpUsageView
-          v-if="isTabVisited('omp', 'usage')"
+          v-if="isTabVisited('omp', 'usage') && isTabMounted('omp', 'usage')"
           v-show="activeApp === 'omp' && activeTab === 'usage'"
         />
       </template>
@@ -394,7 +424,7 @@ onUnmounted(() => {
       <template v-if="isAppReady('reasonix')">
         <ReasonixConfigView v-if="activeApp === 'reasonix' && activeTab === 'config'" />
         <ReasonixUsageView
-          v-if="isTabVisited('reasonix', 'usage')"
+          v-if="isTabVisited('reasonix', 'usage') && isTabMounted('reasonix', 'usage')"
           v-show="activeApp === 'reasonix' && activeTab === 'usage'"
         />
       </template>
@@ -403,7 +433,7 @@ onUnmounted(() => {
       <template v-if="isAppReady('codex')">
         <CodexConfigView v-if="activeApp === 'codex' && activeTab === 'config'" />
         <CodexUsageView
-          v-if="isTabVisited('codex', 'usage')"
+          v-if="isTabVisited('codex', 'usage') && isTabMounted('codex', 'usage')"
           v-show="activeApp === 'codex' && activeTab === 'usage'"
         />
       </template>
@@ -412,7 +442,7 @@ onUnmounted(() => {
       <template v-if="isAppReady('kimi')">
         <KimiConfigView v-if="activeApp === 'kimi' && activeTab === 'config'" />
         <KimiUsageView
-          v-if="isTabVisited('kimi', 'usage')"
+          v-if="isTabVisited('kimi', 'usage') && isTabMounted('kimi', 'usage')"
           v-show="activeApp === 'kimi' && activeTab === 'usage'"
         />
       </template>
@@ -421,7 +451,7 @@ onUnmounted(() => {
       <template v-if="isAppReady('minimax')">
         <MinimaxConfigView v-if="activeApp === 'minimax' && activeTab === 'config'" />
         <MinimaxUsageView
-          v-if="isTabVisited('minimax', 'usage')"
+          v-if="isTabVisited('minimax', 'usage') && isTabMounted('minimax', 'usage')"
           v-show="activeApp === 'minimax' && activeTab === 'usage'"
         />
       </template>
@@ -435,7 +465,7 @@ onUnmounted(() => {
       <template v-if="isAppReady('zcode')">
         <ZcodeConfigView v-if="activeApp === 'zcode' && activeTab === 'config'" />
         <ZcodeUsageView
-          v-if="isTabVisited('zcode', 'usage')"
+          v-if="isTabVisited('zcode', 'usage') && isTabMounted('zcode', 'usage')"
           v-show="activeApp === 'zcode' && activeTab === 'usage'"
         />
       </template>
@@ -457,7 +487,7 @@ onUnmounted(() => {
           v-show="activeApp === 'grok' && activeTab === 'skill'"
         />
         <GrokUsageView
-          v-if="isTabVisited('grok', 'usage')"
+          v-if="isTabVisited('grok', 'usage') && isTabMounted('grok', 'usage')"
           v-show="activeApp === 'grok' && activeTab === 'usage'"
         />
       </template>
@@ -474,7 +504,7 @@ onUnmounted(() => {
           v-show="activeApp === 'cline' && activeTab === 'skill'"
         />
         <ClineUsageView
-          v-if="isTabVisited('cline', 'usage')"
+          v-if="isTabVisited('cline', 'usage') && isTabMounted('cline', 'usage')"
           v-show="activeApp === 'cline' && activeTab === 'usage'"
         />
       </template>
@@ -496,7 +526,7 @@ onUnmounted(() => {
           v-show="activeApp === 'commandcode' && activeTab === 'taste'"
         />
         <CommandCodeUsageView
-          v-if="isTabVisited('commandcode', 'usage')"
+          v-if="isTabVisited('commandcode', 'usage') && isTabMounted('commandcode', 'usage')"
           v-show="activeApp === 'commandcode' && activeTab === 'usage'"
         />
       </template>
@@ -505,7 +535,7 @@ onUnmounted(() => {
       <template v-if="isAppReady('dsh')">
         <DshConfigView v-if="activeApp === 'dsh' && activeTab === 'config'" />
         <DshUsageView
-          v-if="isTabVisited('dsh', 'usage')"
+          v-if="isTabVisited('dsh', 'usage') && isTabMounted('dsh', 'usage')"
           v-show="activeApp === 'dsh' && activeTab === 'usage'"
         />
       </template>

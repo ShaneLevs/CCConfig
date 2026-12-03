@@ -8,8 +8,8 @@
 //     - db.get(seedDocs) 返回主线程预读的真实文档（历史档/缓存命中判断依赖它）；
 //     - db.put 收进写队列（热力图历史 / usage 缓存 / agent usage 落库），随结果带回主线程重放；
 //     - db.get 其它键返回 null（= 缓存未命中，走全量解析，符合后台重算预期）；
-//   完成后 postMessage({ ok, stats, pendingWrites })。
-//   失败时 postMessage({ ok: false, error })，主线程回退同步路径。
+//   完成后 postMessage({ ok, stats | collected, pendingWrites })。
+//   失败时 postMessage({ ok: false, error })，主线程保留已有数据，不做同步回退。
 //
 // 注意：worker 里没有 uTools，window.utools.db 只有 stub；除了写队列重放外，
 // worker 不做任何真实 IO 之外的副作用（shellOpenPath 等函数统计路径不会调用）。
@@ -20,6 +20,7 @@ const { parentPort } = require("node:worker_threads");
 let installed = false;
 let pendingWrites = [];
 let seedDocs = {};
+let taskDocs = new Map();
 let nativeId = "worker";
 
 const installUtoolsStub = () => {
@@ -43,16 +44,26 @@ const installUtoolsStub = () => {
     showNotification: () => {},
     db: {
       get: (id) => {
-        if (id in seedDocs) return seedDocs[id];
-        return null; // 其余读取一律视为缓存未命中
+        if (taskDocs.has(id)) return taskDocs.get(id);
+        return id in seedDocs ? seedDocs[id] : null;
       },
       put: (doc) => {
         const id = docIdOf(doc);
-        if (id) pendingWrites.push(doc);
+        if (id) {
+          taskDocs.set(id, doc);
+          pendingWrites.push(doc);
+        }
         return { ok: true, id };
       },
-      remove: () => ({ ok: true }),
-      allDocs: () => ({ docs: Object.values(seedDocs) }),
+      remove: (idOrDoc) => {
+        const id = String(idOrDoc && typeof idOrDoc === "object" ? idOrDoc._id : idOrDoc || "");
+        if (id) taskDocs.delete(id);
+        return { ok: true, id };
+      },
+      allDocs: (prefix) => ({
+        docs: Array.from(new Map([...Object.entries(seedDocs), ...taskDocs]).values())
+          .filter((doc) => !prefix || String(doc?._id || "").startsWith(prefix)),
+      }),
     },
   };
 };
@@ -75,27 +86,84 @@ const RUNNERS = {
   common: () => require("./usage").readAllAgentUsage(),
 };
 
+// 通用统计采集：在一个 worker 任务内串行跑 13 个 agent。返回给主线程的默认只有
+// 每个 agent 是否有数据；页面要合并结果时再附带一次 readAllAgentUsage 的结果。
+const collectCommon = (force, includeStats) => {
+  const collected = {};
+  const collectors = [
+    ["claude", () => require("./claude-usage").readClaudeUsage(force)],
+    ["opencode", () => require("./opencode").readOpencodeUsage()],
+    ["pi", () => require("./pi").readPiUsage()],
+    ["codex", () => require("./codex").readCodexUsage()],
+    ["omp", () => require("./omp-usage").readOmpUsage()],
+    ["kimi", () => require("./kimi-usage").readKimiUsage()],
+    ["minimax", () => require("./minimax").readMinimaxUsage()],
+    ["dsh", () => require("./dsh-usage").readDshUsage(force)],
+    ["zcode", () => require("./zcode").readZcodeUsage()],
+    ["grok", () => require("./grok").readGrokUsage(force)],
+    ["cline", () => require("./cline").readClineUsage(force)],
+    ["commandcode", () => require("./command-code").readCommandCodeUsage(force)],
+    ["reasonix", () => require("./reasonix-usage").readReasonixUsage()],
+  ];
+  for (const [key, collect] of collectors) {
+    try {
+      collect();
+      // 采集结果可能是“本次无新增、已从历史回放”的空骨架；是否有数据要以本次任务的
+      // 内存 stub DB（种子 + 本轮写队列）和历史档为准。
+      const stored = window.utools.db.get(`ccconfig_agent_usage_${key}_${nativeId}`);
+      collected[key] = Object.values(stored?.days || {}).some((day) => (day?.tokens || 0) > 0);
+    } catch (e) {
+      console.warn(`[common usage] ${key} 采集失败:`, e);
+      collected[key] = false;
+    }
+  }
+  return includeStats
+    ? { collected, ...require("./usage").readAllAgentUsage() }
+    : { collected };
+};
+
 parentPort.on("message", (msg) => {
-  const { id, agent, force, seed, home, nid } = msg || {};
+  const { id, agent, force, includeStats, seed, home, nid } = msg || {};
   pendingWrites = [];
   seedDocs = seed || {};
+  // 写入先留在 worker 内供同一轮后续读取；主线程收到 pendingWrites 后会重放到真实 DB。
+  // 新一轮任务用主线程最新种子覆盖，避免连续刷新时读到已过期的任务写队列。
+  taskDocs = new Map();
   nativeId = nid || "worker";
   global.__CCCONFIG_HOME__ = home;
 
   try {
     installUtoolsStub();
-    const run = RUNNERS[agent];
-    if (!run) throw new Error(`未知统计 agent: ${agent}`);
-    const stats = run(!!force);
-    // 结构化克隆前剥掉不可克隆的内容（函数 / Set / Map 等）
-    const clean = JSON.parse(
-      JSON.stringify({
-        summary: stats?.summary,
-        modelStats: stats?.modelStats,
-        contributions: stats?.contributions,
-      }),
-    );
-    parentPort.postMessage({ id, ok: true, agent, stats: clean, pendingWrites });
+    let payload;
+    if (agent === "common-collect") {
+      const result = collectCommon(!!force, !!includeStats);
+      payload = {
+        collected: result.collected,
+        stats: includeStats
+          ? {
+              summary: result.summary,
+              modelStats: result.modelStats,
+              contributions: result.contributions,
+              agents: result.agents,
+            }
+          : undefined,
+      };
+    } else {
+      const run = RUNNERS[agent];
+      if (!run) throw new Error(`未知统计 agent: ${agent}`);
+      const stats = run(!!force);
+      // 结构化克隆前剥掉不可克隆的内容（函数 / Set / Map 等）
+      payload = {
+        stats: JSON.parse(
+          JSON.stringify({
+            summary: stats?.summary,
+            modelStats: stats?.modelStats,
+            contributions: stats?.contributions,
+          }),
+        ),
+      };
+    }
+    parentPort.postMessage({ id, ok: true, agent, ...payload, pendingWrites });
   } catch (e) {
     parentPort.postMessage({
       id,

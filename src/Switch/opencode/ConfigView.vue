@@ -61,6 +61,7 @@ const showProviderDialog = ref(false);
 const providerDialogMode = ref("create");
 const providerDialogInitial = ref(createEmptyProviderForm());
 const showImportDialog = ref(false);
+const showExportDialog = ref(false);
 const importString = ref("");
 
 // Provider 展开状态（Pi 风格 Collapse）
@@ -419,6 +420,15 @@ const openConfigFile = () => {
 
 // ==================== Export / Import ====================
 
+const openExportDialog = () => {
+  const currentProviders = window.services.getOpencodeProviders();
+  if (!Object.keys(currentProviders).length) {
+    MessagePlugin.warning(t("opencode.config.noProvidersExport"));
+    return;
+  }
+  showExportDialog.value = true;
+};
+
 const handleExport = () => {
   try {
     const currentProviders = window.services.getOpencodeProviders();
@@ -426,7 +436,8 @@ const handleExport = () => {
     if (!list.length) return MessagePlugin.warning(t("opencode.config.noProvidersExport"));
     const compressed = window.services.compressConfigs(list);
     window.utools.copyText(compressed);
-    MessagePlugin.success(t("common.copiedToClipboard"));
+    showExportDialog.value = false;
+    MessagePlugin.warning(t("common.exportPlaintextKeyWarning"));
   } catch (e) {
     MessagePlugin.error(t("opencode.config.exportFailed", { message: e.message }));
   }
@@ -503,7 +514,7 @@ onMounted(() => {
         {{ t("opencode.config.tipPrefix") }}<span class="hint-link" @click="openConfigFile">opencode.json</span>
       </span>
       <Space size="small">
-        <Button size="small" variant="outline" @click="handleExport">
+        <Button size="small" variant="outline" @click="openExportDialog">
           <template #icon><DownloadIcon /></template> {{ t("opencode.config.export") }}
         </Button>
         <Button size="small" variant="outline" @click="openImportDialog">
@@ -646,6 +657,16 @@ onMounted(() => {
       :initial-form="editModelInitialForm"
       @confirm="handleSaveModel"
     />
+
+    <Dialog
+      v-model:visible="showExportDialog"
+      :header="t('common.exportPlaintextKeyTitle')"
+      width="480px"
+      :confirm-btn="{ content: t('common.exportPlaintextKeyConfirm'), theme: 'warning' }"
+      @confirm="handleExport"
+    >
+      <p class="plaintext-export-warning">{{ t('common.exportPlaintextKeyWarning') }}</p>
+    </Dialog>
 
     <!-- Import Dialog -->
     <Dialog v-model:visible="showImportDialog" :header="t('opencode.config.importTitle')" width="480px" @confirm="handleImport">

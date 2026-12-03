@@ -2,6 +2,7 @@
 // tag 各说各话」的问题（v1.0.1 就是这样漏的）。不一致直接 fail，并指出改哪几个文件。
 // 用法：npm run version:check（已挂在 npm run build / build:app 前面）
 import { readAll } from "./version-files.mjs";
+import "./check-utools-release.mjs";
 
 // 中文标签按 2 列宽算，否则表格错位
 function displayWidth(text) {
@@ -25,7 +26,7 @@ for (const row of rows) {
 // 两条线：app（package.json / tauri.conf.json / Cargo.toml / Cargo.lock）、utools（plugin.json）。
 // 默认要求全部同号 —— 版本号就是产品版本，两条线一起发。
 const versions = [...new Set(rows.map((r) => r.version))];
-if (versions.length === 1) {
+if (versions.length === 1 && !process.exitCode) {
   console.log(`✓ 版本号一致：${versions[0]}`);
   process.exit(0);
 }

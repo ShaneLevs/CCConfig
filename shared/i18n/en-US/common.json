@@ -1,5 +1,8 @@
 {
   "common": {
+    "exportPlaintextKeyTitle": "Export configuration string",
+    "exportPlaintextKeyWarning": "The exported string contains plaintext API keys. Do not share, upload, or publish it; import it only on devices you trust.",
+    "exportPlaintextKeyConfirm": "Copy anyway",
     "save": "Save",
     "saving": "Saving...",
     "cancel": "Cancel",

@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Select, Option, RadioGroup, RadioButton, Switch, MessagePlugin } from 'tdesign-vue-next'
+import { Select, Option, RadioGroup, RadioButton, Switch, MessagePlugin, Dialog, Button } from 'tdesign-vue-next'
 import { useLocale } from '../composables/useLocale'
 import { useAppearance } from '../composables/useAppearance'
 import { useUnitFormat } from '../composables/useUnitFormat'
@@ -13,7 +13,9 @@ const { themeMode, setThemeMode, backgroundEffect, setBackgroundEffect } = useAp
 const { unitMode, setUnitMode } = useUnitFormat()
 
 const subscriptionConsent = ref(false)
+const subscriptionConsentAnswered = ref(false)
 const subscriptionConsentSaving = ref(false)
+const showSubscriptionPrivacy = ref(false)
 let consentRequestId = 0
 
 const loadSubscriptionConsent = () => {
@@ -21,24 +23,57 @@ const loadSubscriptionConsent = () => {
   try {
     const state = window.services?.getSubscriptionConsent?.() || {}
     if (requestId === consentRequestId) subscriptionConsent.value = !!state.enabled
+    if (requestId === consentRequestId) subscriptionConsentAnswered.value = !!state.answered
   } catch (e) {
     if (requestId === consentRequestId) subscriptionConsent.value = false
+    if (requestId === consentRequestId) subscriptionConsentAnswered.value = false
   }
 }
 
-const toggleSubscriptionConsent = (value) => {
+const acceptSubscriptionConsent = () => {
   const requestId = ++consentRequestId
   subscriptionConsentSaving.value = true
   try {
-    const state = window.services?.setSubscriptionConsent?.(!!value) || { enabled: !!value }
+    const state = window.services?.setSubscriptionConsent?.(true) || { enabled: true, answered: true }
     if (requestId === consentRequestId) subscriptionConsent.value = !!state.enabled
+    if (requestId === consentRequestId) subscriptionConsentAnswered.value = true
+    showSubscriptionPrivacy.value = false
     window.dispatchEvent(new CustomEvent('ccconfig:subscription-consent-changed', { detail: state }))
   } catch (e) {
-    if (requestId === consentRequestId) subscriptionConsent.value = !value
+    if (requestId === consentRequestId) subscriptionConsent.value = false
     MessagePlugin.error(e.message || t('common.saveFailed'))
   } finally {
     subscriptionConsentSaving.value = false
   }
+}
+
+const declineSubscriptionConsent = () => {
+  const requestId = ++consentRequestId
+  subscriptionConsentSaving.value = true
+  try {
+    const state = window.services?.setSubscriptionConsent?.(false) || { enabled: false, answered: true }
+    if (requestId === consentRequestId) subscriptionConsent.value = false
+    if (requestId === consentRequestId) subscriptionConsentAnswered.value = true
+    showSubscriptionPrivacy.value = false
+    window.dispatchEvent(new CustomEvent('ccconfig:subscription-consent-changed', { detail: state }))
+  } catch (e) {
+    if (requestId === consentRequestId) subscriptionConsent.value = false
+    MessagePlugin.error(e.message || t('common.saveFailed'))
+  } finally {
+    subscriptionConsentSaving.value = false
+  }
+}
+
+const toggleSubscriptionConsent = (value) => {
+  if (!value) {
+    declineSubscriptionConsent()
+    return
+  }
+  if (!subscriptionConsentAnswered.value) {
+    showSubscriptionPrivacy.value = true
+    return
+  }
+  acceptSubscriptionConsent()
 }
 
 onMounted(() => {
@@ -189,6 +224,27 @@ const backgroundOptions = computed(() => [
         </Option>
       </Select>
     </div>
+    <Dialog
+      v-model:visible="showSubscriptionPrivacy"
+      :header="t('commonApp.subscription.privacyTitle')"
+      width="560px"
+      :footer="false"
+    >
+      <div class="subscription-privacy">
+        <p>{{ t('commonApp.subscription.privacyIntro') }}</p>
+        <p>{{ t('commonApp.subscription.privacyScope') }}</p>
+        <p>{{ t('commonApp.subscription.privacyDestination') }}</p>
+        <p>{{ t('commonApp.subscription.privacyDisable') }}</p>
+        <div class="subscription-privacy-actions">
+          <Button variant="outline" :loading="subscriptionConsentSaving" @click="declineSubscriptionConsent">
+            {{ t('commonApp.subscription.privacyLater') }}
+          </Button>
+          <Button theme="primary" :loading="subscriptionConsentSaving" @click="acceptSubscriptionConsent">
+            {{ t('commonApp.subscription.privacyAccept') }}
+          </Button>
+        </div>
+      </div>
+    </Dialog>
   </div>
 </template>
 
@@ -245,5 +301,23 @@ const backgroundOptions = computed(() => [
   line-height: 1.4;
   white-space: normal;
 }
+.subscription-privacy {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  color: var(--td-text-color-secondary);
+  font-size: 13px;
+  line-height: 1.65;
+}
+.subscription-privacy p {
+  margin: 0;
+}
+.subscription-privacy-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 6px;
+}
+
 /* Switch 暗色修复已收敛至 main.css 全局块（scoped 里写 :root 永不命中） */
 </style>
