@@ -19,7 +19,7 @@ docs/         # 架构文档
 
 - **`src/`** — 渲染层。`main.js`/`App.vue` 入口；`i18n/` 语言解析与 vue-i18n 实例，`composables/useAppearance.js` 解析外观（跟随系统/浅色/深色），`composables/useLocale.js` 管理语言；`Switch/<app>/` 每个应用（claude / opencode / pi / omp / reasonix / codex / kimi / minimax / qoder / zcode / hermes / dsh / grok / cline / commandcode / common 通用配置）一个子目录，内含 ConfigView / McpView / SkillView / PluginView / UsageView / TasteView 视图（按应用能力取舍，TasteView 目前仅 Command Code 使用）与同名 `styles/`；`components/` 跨应用共享组件（MCP/Skill 卡片弹窗、外观设置等）；`composables/` 共享逻辑（应用上下文、配置切换/导入导出、Skill 安装等）。
 - **`shared/i18n/`** — 中英文案单一事实来源（按域拆 JSON）。Vue 通过 `src/i18n/index.js` 的 `import.meta.glob` 合并；preload 通过 `services/i18n.js` 按 `__dirname` 读取随包 `shared/i18n`（开发时回退仓库 `shared/`）；Rust 通过 `src-tauri/src/i18n.rs` 的 `include_str!` 读 `native.json`。
-- **`public/preload/`** — Node 敏感操作全部在这里：`services.js` 组装暴露为 `window.services`，具体实现在 `services/` 下按应用/职责分模块，包括各 Agent、config / common / mcp / skills / plugins / dispatch / autoroute / subscriptions / browser-cookies / sqlite-query / commands / usage / crypto / db / portable-docs / utools-sync / legacy / i18n 等。`api-manifest.js` 是 `window.services` 的静态允许清单，`renderer-db.js` 按业务文档 ID 白名单收窄 `window.ccconfigDb`。preload 以源码模块发布：`services.js` 是入口，`services/`（含 `usage-worker.js`）、随包 `node_modules/` 与 `shared/i18n/` 一起复制到 `dist/preload/`；只有 `panel-bridge.js` 由 esbuild 独立打包。preload 依赖清单在 `public/preload/package.json`。
+- **`public/preload/`** — Node 敏感操作全部在这里：`services.js` 组装暴露为 `window.services`，具体实现在 `services/` 下按应用/职责分模块，包括各 Agent、config / common / mcp / skills / plugins / dispatch / autoroute / subscriptions / browser-cookies / sqlite-query / commands / usage / crypto / db / portable-docs / portable-sanitize / utools-sync / legacy / i18n 等。`api-manifest.js` 是 `window.services` 的静态允许清单，`renderer-db.js` 按业务文档 ID 白名单收窄 `window.ccconfigDb`。preload 以源码模块发布：`services.js` 是入口，`services/`（含 `usage-worker.js`）、随包 `node_modules/` 与 `shared/i18n/` 一起复制到 `dist/preload/`；只有 `panel-bridge.js` 由 esbuild 独立打包。preload 依赖清单在 `public/preload/package.json`。
 - **`desktop/`** — 仅桌面版。`sidecar/server.js` 把源码模块形态的 preload 以回环 HTTP 服务暴露；`sidecar/utools-shim.js` 在 Node 里实现最小 uTools API 面；`bridge/window-shim.js` 构建时注入渲染层，提供 `window.utools` / `window.services`；`guide.html` 是启动失败引导页（提示没找到 Node，或 sidecar 起不来——原因由 Rust 注入 `window.__CC_GUIDE__` / `window.__CC_FAIL__`）。
 - **`src-tauri/`** — 仅桌面版的 Rust 外壳：Node 运行时探测、sidecar 生命周期、托盘、窗口主题；`i18n.rs` 负责托盘/引导页文案，语言偏好通过 sidecar RPC 先取 nativeId 再读 `ccconfig_locale_<nativeId>`（旧共享档作回退）。
 
@@ -638,8 +638,8 @@ dotfiles / chezmoi 管理、外部目录共享），直接 `isDirectory()` 会�
 
 ### 订阅用量（通用 → 订阅）
 
-用户手动添加自己订阅的第三方服务，插件用**本机浏览器的登录态**代他查用量，结果同时显示在订阅页与桌面版托盘面板。
-官方没有公开的用量接口，也不发 token，只能用浏览器里那份会话 Cookie 去请求它自家前端调的接口。
+用户手动添加自己订阅的第三方服务，插件通过**本机浏览器登录态**或**用户粘贴的 API Key**代查用量，结果同时显示在订阅页与桌面版托盘面板。
+Open Design 没有可复用的 API Key，只能读取浏览器会话 Cookie；OpenCode Go / Command Code 的用量接口只认 Bearer Key。
 
 ```
 Cookie 来源（public/preload/services/browser-cookies.js）—— 浏览器清单**不是白名单**，只是加速表：
@@ -732,12 +732,16 @@ Cookie 来源（public/preload/services/browser-cookies.js）—— 浏览器清
   否则会把填充符当成分隔符。URL 编码（`%2F`/`%3D`）与解码后的原值服务端都接收，实测 get-session 均 200。
 
 存储:
-  ccconfig_subscriptions_<nativeId> → [{ id, provider, label, cookie(加密 v3:<iv>:<ct>，本机随机密钥), cookieSource,
+  ccconfig_subscriptions_<nativeId> → [{ id, provider, label,
+      cookie(Cookie 型，加密 v3:<iv>:<ct>，本机随机密钥) 或
+      credential(API Key 型，同一加密格式), credentialSource(API Key 型为 'manual' 或 'common'),
+      commonProvider(仅自动关联条目), cookieSource(Cookie 型为浏览器名或 'manual'),
       cookieDirs(手选的浏览器数据目录，非敏感，对外原样返回), workspaceId, snapshot, lastError,
       lastErrorAt, cookieExpired, updatedAt }]
-      cookieSource 为浏览器显示名（如 'ego lite'）或 'manual'（用户手抄）
+      credentialSource='common' 的条目不在订阅文档复制 Key，只在 commonProvider 记录通用供应商名；刷新时实时读取通用主数据
       同一文档还有 dismissed：自动条目的 provider::通用供应商名，删掉后不再自动补回
-  对外（getSubscriptions）剥掉 cookie 原文，只留 hasCookie；失效 Cookie 不删（换回登录态就能救活）
+  对外（getSubscriptions）剥掉 cookie / credential 原文，只留 hasCredential（hasCookie 仅作兼容标记）；
+  失效凭证不自动删除：Cookie 可在重新登录后救活，API Key 由用户重新粘贴
   刷新：单个 refreshSubscription / 批量 refreshSubscriptions（只刷超过 5 分钟或已过期的，带并发守卫）
   添加：先读本机 Cookie → 先请求一次接口验活 → 通过才入库（不留永远登不上的死记录）
 

@@ -22,13 +22,13 @@
 - **MCP 管理** — 逐应用 MCP Server 配置 + 实时工具发现画布；查看工具时只按已保存的服务器名读取配置，网络连接经过公网地址校验，子进程仅继承必要环境变量；通用配置里的共享 MCP 按机器开关镜像写入本地 JSON 文件
 - **Skill 与插件管理** — 从 SkillHub / 魔搭社区安装 Skill，或粘贴 skills.sh 详情页链接 / `npx skills add` 命令一键安装到 `~/.agents/skills`，并用 skills 同级的 `.disabled` 停用目录启停；管理 Claude Marketplace 插件、OpenCode plugin 数组、Pi Extension
 - **使用统计** — Token 用量、模型分布、GitHub 风格贡献墙热力图；通用统计页另有按天/按周堆叠的 Token 柱状图，可按模型或 Agent 拆分看用量构成
-- **订阅用量** — 手动添加已订阅的服务（目前 open-design），用本机浏览器的登录态代查 5 小时／周额度，同时显示在桌面版托盘面板
+- **订阅用量** — 支持 Open Design（浏览器 Cookie）以及 OpenCode Go / Command Code（API Key），查询 5 小时／周／月额度并显示在订阅页和桌面版托盘；通用配置里已有对应的 OpenCode Go / Command Code 供应商时会自动关联，更换 Key 后即时生效
 - **批量编辑 / 导入导出 / 外观** — 按供应商聚合一键改 URL+Key，支持导入导出配置字符串（字符串包含明文 API Key，请勿分享或上传）；外观支持跟随系统 / 固定浅色 / 固定深色，深色下可选动态背景特效
 - **中英双语** — 默认跟随系统语言，可在「设置 → 通用」中切换简体中文 / English
 
 ### 订阅用量隐私说明
 
-订阅用量功能仅在用户添加订阅后读取本机浏览器（Chrome、Edge、Brave、ego lite、Quark 等 Chromium 系应用，以及 Firefox、Safari）的 Cookie 数据库；macOS 上会通过系统 Keychain 解密对应浏览器的 Safe Storage 密钥。Cookie 仅保存在本机并以 AES-256-CBC 加密（密钥文件 `~/.ccconfig/crypto.key`，仅本人可读写，不进入 uTools 同步），只会发送到该订阅服务的官方域名（当前为 `open-design.ai` / `amr-api.open-design.ai`），不会上传到 CCConfig 服务器，也不会提供给任何模型供应商。用户可在「通用配置 → 订阅」删除订阅，或在设置中关闭订阅用量；关闭后不再读取浏览器 Cookie。
+订阅用量功能仅在你启用并添加订阅后，读取本机浏览器（Chrome、Edge、Brave、ego lite、Quark 等 Chromium 系应用，以及 Firefox、Safari）的 Cookie，或使用你粘贴的 API Key。macOS 读取浏览器 Cookie 时会通过系统 Keychain 解密对应的 Safe Storage 密钥。Cookie 与 API Key 仅保存在本机并以 AES-256-CBC 加密（密钥文件 `~/.ccconfig/crypto.key`，仅本人可读写，不进入 uTools 同步），只会发送到对应服务的官方域名：`open-design.ai` / `amr-api.open-design.ai`、`opencode.ai`、`api.commandcode.ai`。这些凭据不会上传到 CCConfig 服务器，也不会提供给任何模型供应商。通用配置的自动关联只记录供应商名，每次刷新实时读取那里的 Key，不复制凭证。用户可在「通用配置 → 订阅」删除订阅，或在设置中关闭订阅用量；关闭后不再读取浏览器 Cookie 或调用订阅用量接口。
 
 ## 支持的应用
 
@@ -110,7 +110,7 @@ npm run routes:check
 npm run services:check
 npm test
 npm run build
-# 新开子代理，用 .agents/skills/utools-plugin-selfcheck 审查 dist/；有必须整改就停止发版
+# 仅在明确需要时，新开子代理用 .agents/skills/utools-plugin-selfcheck 审查 dist/；有必须整改就停止发版
 # 提交本次发布改动并推送 main，然后：
 git tag vX.Y.Z && git push origin vX.Y.Z
 gh release create vX.Y.Z --generate-notes

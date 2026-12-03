@@ -22,13 +22,13 @@ It gives fifteen AI coding CLIs a single place to manage API providers, models, 
 - **MCP management** — per-app MCP server config plus a live tool-discovery canvas; shared MCP servers in Common Config mirror into local JSON files with a per-machine enable switch
 - **Skill & plugin management** — install skills from SkillHub / ModelScope, or paste a skills.sh skill page URL / `npx skills add` command to install into `~/.agents/skills`; toggle them via the `.disabled` mechanism; manage Claude Marketplace plugins, OpenCode plugin arrays and Pi extensions
 - **Usage analytics** — token usage, model distribution and GitHub-style contribution heatmaps, aggregated across agents in one view
-- **Subscription quota** — manually add services you subscribe to (open-design today), read their 5-hour / weekly quota with your local browser's sign-in and mirror it into the desktop menu bar
+- **Subscription quota** — use browser cookies for Open Design and API keys for OpenCode Go / Command Code, inspect 5-hour / weekly / monthly quota in the subscription page and desktop menu bar, and automatically link matching OpenCode Go / Command Code providers from Common Config so key changes take effect immediately
 - **Batch edit, import/export, appearance** — one-click URL+key updates per provider group, configuration-string import/export (the string contains plaintext API keys; do not share or upload it), and a three-mode appearance setting (follow system / light / dark) with optional dark-mode animated backgrounds
 - **Bilingual UI** — Simplified Chinese and English, follows the system language by default and can be switched in Settings → General
 
 ### Subscription privacy notice
 
-The subscription quota feature reads the local cookie database of browsers (Chromium-based apps such as Chrome, Edge, Brave, ego lite and Quark, plus Firefox and Safari) only after you add a subscription. On macOS it decrypts the corresponding "Safe Storage" key through the system Keychain. Cookies are stored locally with AES-256-CBC encryption; the key is generated in `~/.ccconfig/crypto.key` and is readable only by the current user, and it is never included in uTools sync. Cookies are sent only to the official domain of the subscription service (currently `open-design.ai` / `amr-api.open-design.ai`). They are never uploaded to CCConfig servers or shared with any model provider. You can remove a subscription under "Common Config → Subscription", or disable the feature in Settings; once disabled, browser cookies are no longer read.
+The subscription quota feature reads local browser cookies, or uses an API key you paste, only after you enable the feature and add a subscription. On macOS, reading browser cookies decrypts the corresponding "Safe Storage" key through the system Keychain. Cookies and API keys are stored locally with AES-256-CBC encryption; the key is generated in `~/.ccconfig/crypto.key`, is readable only by the current user, and is never included in uTools sync. Credentials are sent only to the corresponding official domains: `open-design.ai` / `amr-api.open-design.ai`, `opencode.ai`, and `api.commandcode.ai`. They are never uploaded to CCConfig servers or shared with any model provider. Common Config links store only the provider name and read the current key on every refresh instead of copying it. You can remove a subscription under "Common Config → Subscription", or disable the feature in Settings; once disabled, browser cookies are no longer read and quota APIs are no longer called.
 
 ## Supported apps
 
@@ -110,7 +110,7 @@ npm run routes:check
 npm run services:check
 npm test
 npm run build
-# spawn a fresh subagent to audit dist/ with .agents/skills/utools-plugin-selfcheck; stop if it reports required fixes
+# only when explicitly requested, spawn a fresh subagent to audit dist/ with .agents/skills/utools-plugin-selfcheck; stop if it reports required fixes
 # commit the release changes, push main, then:
 git tag vX.Y.Z && git push origin vX.Y.Z
 gh release create vX.Y.Z --generate-notes
