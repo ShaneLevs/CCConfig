@@ -15,6 +15,8 @@ npm run i18n:check
 npm run routes:check
 npm run services:check
 npm run bump -- 1.0.2  # 同步 5 处版本号，勿手改单个文件
+npm run web:dev        # 产品站（落地页 + 文档），localhost:5174
+npm run web:build      # 产品站 → website/.vitepress/dist/
 ```
 
 提交前缀：`feat:` / `fix:` / `style:` / `docs:` / `refactor:` + 中文描述。`origin` 为 ShaneLevs/AgentDeck，日常直接提交 `main`。
@@ -55,6 +57,17 @@ npm run bump -- 1.0.2  # 同步 5 处版本号，勿手改单个文件
 文本/背景色使用 TDesign CSS 变量；暗色覆盖写 `:root[theme-mode="dark"] .class {}`。复选框和下拉勾选态已在 `src/main.css` 全局设为绿色，不要在视图内重复覆盖。普通 CSS 不支持 Vue 的 `:deep()`。
 
 `src/App.vue` 的 Switch 路由数组是总闸，漏路由会白屏且不报错。新增 Agent 时必须同步 `agentMeta`、`appTabs`、`commands.js`、`index.vue appMap` 和 `App.vue` 白名单；`routes:check` 会静态校验。
+
+## 产品站（website/）
+
+GitHub Pages 部署的产品落地页 + 用户文档，与插件/桌面版构建完全解耦。`website/` 有独立 `package.json` 与 lock，依赖不并入根。`base` 是 `/AgentDeck/`（项目站点），站内引用 `website/public/` 资源必须经 `withBase()`，不要写死域名。
+
+- `website/.vitepress/config.mjs`：双语 locale、导航、侧边栏、本地搜索、sitemap；新增文档页必须同时加中英两侧文件和侧边栏链接，死链会让构建失败。
+- `website/docs/`（中文）与 `website/en/docs/`（英文）文件名一一对应；`website/index.md`、`website/en/index.md` 是落地页入口（`layout: page`）。
+- `website/landing/`：落地页组件、`content.js`（中英文案与共享的 agent 清单）、`hero/`（Canvas 爆炸盘面）。改文案只动 `content.js`；盘面坐标是极坐标 `angle` / `r`。
+- `website/.vitepress/theme/`：默认主题 + `custom.css` 品牌变量覆盖。
+- `.github/workflows/pages.yml`：`website/**` 变化时构建并部署，需仓库 Pages Source 设为 GitHub Actions。
+- 用户文档面向使用者，不要写 preload / sidecar / DB 文档 ID / Rust 模块等内部实现；字段级细节留在 `docs/architecture.md`。
 
 ## 构建
 

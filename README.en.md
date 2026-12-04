@@ -13,6 +13,8 @@ A multi-app AI configuration manager, shipped as both a [uTools](https://u.tools
 
 It gives fifteen AI coding CLIs a single place to manage API providers, models, MCP servers, skills, plugins and token usage — and lets you switch between providers in one click instead of hand-editing TOML/YAML/JSON.
 
+Product page, install steps and the full documentation: **<https://shanelevs.github.io/AgentDeck/en/>**
+
 ## Features
 
 - **Unified app switcher** — fifteen AI CLIs plus a cross-agent "Common Config", each with independent, switchable API configurations
@@ -96,6 +98,8 @@ npm run build        # uTools plugin → dist/
 npm run build:app    # desktop renderer → dist-app/ + sidecar resources
 npm run tauri:dev    # desktop app in dev mode
 npm run tauri:build  # desktop app → release/*.dmg (macOS) or *-setup.exe (Windows)
+npm run web:dev      # website (landing page + docs), localhost:5174
+npm run web:build    # website → website/.vitepress/dist/
 ```
 
 Both builds share `src/` and `public/preload/`; only the shell differs. Architecture notes and the constraints that keep this true are in [AGENTS.md](AGENTS.md) and [docs/architecture.md](docs/architecture.md).

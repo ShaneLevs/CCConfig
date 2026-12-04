@@ -1,0 +1,109 @@
+/**
+ * AgentDeck 站点品牌覆盖。
+ * 主色取自 src/theme.css 的 --td-brand-color 灰阶，强调色沿用 logo 的彩虹渐变。
+ * 只覆盖 VitePress 变量，不写死组件结构，便于默认主题升级。
+ */
+
+:root {
+  --vp-c-brand-1: #343434;
+  --vp-c-brand-2: #484848;
+  --vp-c-brand-3: #5f5f5f;
+  --vp-c-brand-soft: rgba(52, 52, 52, 0.12);
+
+  --vp-c-bg: #ffffff;
+  --vp-c-bg-alt: #f7f7f8;
+  --vp-c-bg-soft: #f2f2f4;
+
+  --vp-font-family-base: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC',
+    'Segoe UI', 'Helvetica Neue', Arial, sans-serif;
+
+  --ad-gradient: linear-gradient(120deg, #f04438 0%, #f7b201 18%, #17b26a 38%, #2f6bff 62%, #6a4df5 80%, #e8459a 100%);
+}
+
+.dark {
+  --vp-c-brand-1: #e8e8e8;
+  --vp-c-brand-2: #cfcfcf;
+  --vp-c-brand-3: #b6b6b6;
+  --vp-c-brand-soft: rgba(232, 232, 232, 0.14);
+
+  --vp-c-bg: #14181f;
+  --vp-c-bg-alt: #101318;
+  --vp-c-bg-soft: #1b2029;
+}
+
+/* Logo 在深色下多留一点呼吸空间，避免贴边 */
+.VPNavBarTitle .logo {
+  height: 28px;
+}
+
+/* 中英混排时的字距微调：标题收紧，正文保持默认 */
+.vp-doc h1,
+.vp-doc h2 {
+  letter-spacing: -0.015em;
+}
+
+/* 表格在窄屏下允许横向滚动，避免撑破布局 */
+.vp-doc table {
+  display: block;
+  overflow-x: auto;
+  white-space: nowrap;
+}
+
+@media (min-width: 768px) {
+  .vp-doc table {
+    display: table;
+    white-space: normal;
+  }
+}
+
+/* ==================== 落地页 ==================== */
+/* 落地页是整幅自绘的 page 布局：清掉 VPPage / VPContent 的默认内边距，
+   让正文从导航栏下沿开始，直到页脚都由 LandingPage.vue 控制。 */
+.ad-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 11px 22px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  font-size: 14.5px;
+  font-weight: 500;
+  line-height: 1.2;
+  text-decoration: none;
+  transition: transform 160ms ease, background-color 160ms ease, border-color 160ms ease,
+    box-shadow 160ms ease, opacity 160ms ease;
+}
+
+.ad-btn--primary {
+  background: var(--vp-c-text-1);
+  color: var(--vp-c-bg);
+  box-shadow: 0 6px 18px rgba(16, 24, 40, 0.18);
+}
+
+.ad-btn--primary:hover {
+  transform: translateY(-1px);
+  opacity: 0.9;
+}
+
+.ad-btn--ghost {
+  border-color: var(--vp-c-divider);
+  background: var(--vp-c-bg);
+  color: var(--vp-c-text-1);
+}
+
+.ad-btn--ghost:hover {
+  transform: translateY(-1px);
+  border-color: var(--vp-c-text-3);
+  background: var(--vp-c-bg-soft);
+}
+
+.vp-doc .ad-landing {
+  /* page 布局下正文不该继承文档排版 */
+  padding: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ad-btn {
+    transition: none;
+  }
+}

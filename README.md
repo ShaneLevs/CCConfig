@@ -13,6 +13,8 @@
 
 把十五个 AI 编程 CLI 的供应商、模型、MCP、Skill、插件与 Token 用量收进一个界面，一键切换供应商，不必再手改 TOML/YAML/JSON。
 
+产品介绍、安装步骤与完整使用文档：**<https://shanelevs.github.io/AgentDeck/>**
+
 ## 功能特性
 
 - **统一应用切换** — 十五个 AI CLI + 跨 agent 的「通用配置」，各自独立配置，一键切换
@@ -96,6 +98,8 @@ npm run build        # uTools 插件 → dist/
 npm run build:app    # 桌面版渲染层 → dist-app/ + sidecar 资源
 npm run tauri:dev    # 桌面版开发模式
 npm run tauri:build  # 桌面版打包 → release/*.dmg（macOS）或 *-setup.exe（Windows）
+npm run web:dev      # 产品站（落地页 + 文档），localhost:5174
+npm run web:build    # 产品站 → website/.vitepress/dist/
 ```
 
 两个发行版共用 `src/` 与 `public/preload/`，只有外壳不同。架构说明与维持这一点的约束见 [AGENTS.md](AGENTS.md) 与 [docs/architecture.md](docs/architecture.md)。

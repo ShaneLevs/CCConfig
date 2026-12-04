@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <defs>
+    <linearGradient id="rainbow" gradientUnits="userSpaceOnUse" x1="16.5" y1="16.5" x2="81.75" y2="81.75">
+      <stop offset="0" stop-color="#FF3B30"/>
+      <stop offset="0.1429" stop-color="#FF3B30"/>
+      <stop offset="0.1429" stop-color="#FF9500"/>
+      <stop offset="0.2857" stop-color="#FF9500"/>
+      <stop offset="0.2857" stop-color="#FFCC00"/>
+      <stop offset="0.4286" stop-color="#FFCC00"/>
+      <stop offset="0.4286" stop-color="#34C759"/>
+      <stop offset="0.5714" stop-color="#34C759"/>
+      <stop offset="0.5714" stop-color="#007AFF"/>
+      <stop offset="0.7143" stop-color="#007AFF"/>
+      <stop offset="0.7143" stop-color="#5856D6"/>
+      <stop offset="0.8571" stop-color="#5856D6"/>
+      <stop offset="0.8571" stop-color="#AF52DE"/>
+      <stop offset="1" stop-color="#AF52DE"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#rainbow)" fill-rule="evenodd" d="M12.5 20.5 H87 V45.5 H99.5 V58 H87 V71 H81 V83 H75 V71.5 H68.5 V83 H62.5 V71.5 H37 V83 H31 V71.5 H24.5 V83 H18.5 V71.5 H12.5 V58.5 H0 V45.5 H12.5 Z M25 34 H30.5 V45 H25 Z M69 34 H74.5 V45 H69 Z"/>
+</svg>

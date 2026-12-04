@@ -56,7 +56,10 @@
     "routes:check": "node tests/smoke-app-routes-test.cjs",
     "services:check": "node tests/smoke-service-api-test.cjs",
     "test": "node tests/run-all.cjs",
-    "release:collect": "node scripts/collect-release.mjs"
+    "release:collect": "node scripts/collect-release.mjs",
+    "web:dev": "npm --prefix website run dev",
+    "web:build": "npm --prefix website run build",
+    "web:preview": "npm --prefix website run preview"
   },
   "dependencies": {
     "@lucide/vue": "^1.64.0",

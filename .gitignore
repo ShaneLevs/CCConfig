@@ -55,5 +55,7 @@ release/
 # models.dev 生成脚本的本地缓存（体积较大，不入库）
 .cache/
 
-# 宣传头图（源文件与 9 MB 级 2x 导出图，不入库）
-design/
+# 产品站（VitePress）的依赖与构建产物
+website/node_modules
+website/.vitepress/cache
+website/.vitepress/dist
