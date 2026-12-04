@@ -67,6 +67,7 @@ GitHub Pages 部署的产品落地页 + 用户文档，与插件/桌面版构建
 - `website/landing/`：落地页组件、`content.js`（中英文案与共享的 agent 清单）、`hero/`（Canvas 爆炸盘面）。改文案只动 `content.js`；盘面坐标是极坐标 `angle` / `r`。
 - `website/.vitepress/theme/`：默认主题 + `custom.css` 品牌变量覆盖。
 - `.github/workflows/pages.yml`：`website/**` 变化时构建并部署，需仓库 Pages Source 设为 GitHub Actions。
+- 网址大小写：项目站路径就是仓库名，`/agentdeck/**` 在 GitHub 边缘节点直接 404，到不了本站的 `404.html`。兜底靠账号根站仓库 `ShaneLevs/shanelevs.github.io`（`index.html` 跳产品站、`404.html` 把 `/agentdeck/**` 改写到 `/AgentDeck/**`）；该仓库不能删，也不能漏掉 `404.html`。
 - 用户文档面向使用者，不要写 preload / sidecar / DB 文档 ID / Rust 模块等内部实现；字段级细节留在 `docs/architecture.md`。
 
 ## 构建
