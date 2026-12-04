@@ -9,7 +9,7 @@ const zh = {
   label: '简体中文',
   lang: 'zh-CN',
   title: 'AgentDeck',
-  description: '一个界面管理十五个 AI 编程 CLI 的供应商、模型、MCP、Skill、插件与 Token 用量。',
+  description: '一个窗口改完十五个 AI 编程 CLI 的配置：供应商、模型、MCP、Skill 和 Token 用量。',
   themeConfig: {
     nav: [
       { text: '指南', link: '/docs/', activeMatch: '/docs/' },
@@ -75,7 +75,7 @@ const en = {
   link: '/en/',
   title: 'AgentDeck',
   description:
-    'One desktop app to manage providers, models, MCP servers, skills, plugins and token usage for fifteen AI coding CLIs.',
+    'Edit the config for fifteen AI coding CLIs in one window: providers, models, MCP servers, skills and token usage.',
   themeConfig: {
     nav: [
       { text: 'Guide', link: '/en/docs/', activeMatch: '/en/docs/' },
