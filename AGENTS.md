@@ -64,7 +64,7 @@ GitHub Pages 部署的产品落地页 + 用户文档，与插件/桌面版构建
 
 - `website/.vitepress/config.mjs`：双语 locale、导航、侧边栏、本地搜索、sitemap；新增文档页必须同时加中英两侧文件和侧边栏链接，死链会让构建失败。
 - `website/docs/`（中文）与 `website/en/docs/`（英文）文件名一一对应；`website/index.md`、`website/en/index.md` 是落地页入口（`layout: page`）。
-- `website/landing/`：落地页组件、`content.js`（中英文案与共享的 agent 清单）、`hero/`（Canvas 爆炸盘面）。改文案只动 `content.js`；盘面坐标是极坐标 `angle` / `r`。
+- `website/landing/`：落地页组件、`content.js`（中英文案与共享的 agent 清单）、`hero/`（Canvas 柔光 + 15 图标环）。改文案只动 `content.js`；图标环由 `hero/layout.js` 按一外一内交替的半径排布，边长按相邻间距收敛；配色与字号令牌在 `.vitepress/theme/custom.css` 的 `--ad-*` 里，正文对比度不得低于 4.5:1。
 - `website/.vitepress/theme/`：默认主题 + `custom.css` 品牌变量覆盖。
 - `.github/workflows/pages.yml`：`website/**` 变化时构建并部署，需仓库 Pages Source 设为 GitHub Actions。
 - 网址大小写：项目站路径就是仓库名，`/agentdeck/**` 在 GitHub 边缘节点直接 404，到不了本站的 `404.html`。兜底靠账号根站仓库 `ShaneLevs/shanelevs.github.io`（`index.html` 跳产品站、`404.html` 把 `/agentdeck/**` 改写到 `/AgentDeck/**`）；该仓库不能删，也不能漏掉 `404.html`。

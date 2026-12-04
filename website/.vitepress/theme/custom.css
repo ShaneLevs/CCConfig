@@ -1,42 +1,78 @@
 /**
  * AgentDeck 站点品牌覆盖。
- * 主色取自 src/theme.css 的 --td-brand-color 灰阶，强调色沿用 logo 的彩虹渐变。
- * 只覆盖 VitePress 变量，不写死组件结构，便于默认主题升级。
+ *
+ * 颜色：中性灰做界面，单一强调色 #1a5ce0 只用于路径、链接与主按钮。
+ * 实测对比度（WCAG AA）：正文 #1d1d1f / #ffffff 16.83:1，#4b4b51 8.66:1，
+ * 次要文字 #6e6e73 5.07:1，强调色 5.75:1；暗色依次为 15.37 / 8.80 / 5.27 / 7.19。
+ *
+ * 只覆盖 VitePress 变量与落地页自己的 --ad-* 令牌，不写死组件结构。
  */
 
 :root {
-  --vp-c-brand-1: #343434;
-  --vp-c-brand-2: #484848;
-  --vp-c-brand-3: #5f5f5f;
-  --vp-c-brand-soft: rgba(52, 52, 52, 0.12);
+  /* 语义色：一处改，落地页与文档页同时生效 */
+  --ad-text-1: #1d1d1f;
+  --ad-text-2: #4b4b51;
+  --ad-text-3: #6e6e73;
+  --ad-surface: #ffffff;
+  --ad-surface-sunken: #f5f5f7;
+  --ad-line: #d8d8dc;
+  --ad-line-strong: #b4b4bb;
+  --ad-hover: #f5f5f7;
+  --ad-accent: #1a5ce0;
+  --ad-font-mono: 'SF Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono',
+    monospace;
+
+  /* 文档页的链接与选中态沿用同一个强调色，避免链接退化成正文灰 */
+  --vp-c-brand-1: #1a5ce0;
+  --vp-c-brand-2: #1449b8;
+  --vp-c-brand-3: #6f8fe8;
+  --vp-c-brand-soft: rgba(26, 92, 224, 0.1);
 
   --vp-c-bg: #ffffff;
-  --vp-c-bg-alt: #f7f7f8;
-  --vp-c-bg-soft: #f2f2f4;
+  --vp-c-bg-alt: #f5f5f7;
+  --vp-c-bg-soft: #f5f5f7;
 
-  --vp-font-family-base: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC',
-    'Segoe UI', 'Helvetica Neue', Arial, sans-serif;
+  --vp-c-text-1: #1d1d1f;
+  --vp-c-text-2: #4b4b51;
+  --vp-c-text-3: #6e6e73;
+  --vp-c-divider: #d8d8dc;
 
-  --ad-gradient: linear-gradient(120deg, #f04438 0%, #f7b201 18%, #17b26a 38%, #2f6bff 62%, #6a4df5 80%, #e8459a 100%);
+  --vp-font-family-base: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue',
+    'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', Arial, sans-serif;
 }
 
 .dark {
-  --vp-c-brand-1: #e8e8e8;
-  --vp-c-brand-2: #cfcfcf;
-  --vp-c-brand-3: #b6b6b6;
-  --vp-c-brand-soft: rgba(232, 232, 232, 0.14);
+  --ad-text-1: #f5f5f7;
+  --ad-text-2: #b9b9c0;
+  --ad-text-3: #8e8e93;
+  --ad-surface: #1b1b1f;
+  --ad-surface-sunken: #131316;
+  --ad-line: #34343a;
+  --ad-line-strong: #4a4a52;
+  --ad-hover: #202027;
+  --ad-accent: #7aa7ff;
 
-  --vp-c-bg: #14181f;
-  --vp-c-bg-alt: #101318;
-  --vp-c-bg-soft: #1b2029;
+  --vp-c-brand-1: #7aa7ff;
+  --vp-c-brand-2: #9cbcff;
+  --vp-c-brand-3: #5b8cff;
+  --vp-c-brand-soft: rgba(122, 167, 255, 0.14);
+
+  --vp-c-bg: #1b1b1f;
+  --vp-c-bg-alt: #131316;
+  --vp-c-bg-soft: #202027;
+
+  --vp-c-text-1: #f5f5f7;
+  --vp-c-text-2: #b9b9c0;
+  --vp-c-text-3: #8e8e93;
+  --vp-c-divider: #34343a;
 }
 
-/* Logo 在深色下多留一点呼吸空间，避免贴边 */
+/* 导航栏 logo 与标题对齐 */
 .VPNavBarTitle .logo {
-  height: 28px;
+  height: 26px;
 }
 
-/* 中英混排时的字距微调：标题收紧，正文保持默认 */
+/* 标题收紧字距，正文保持默认 */
 .vp-doc h1,
 .vp-doc h2 {
   letter-spacing: -0.015em;
@@ -59,47 +95,56 @@
 /* ==================== 落地页 ==================== */
 /* 落地页是整幅自绘的 page 布局：清掉 VPPage / VPContent 的默认内边距，
    让正文从导航栏下沿开始，直到页脚都由 LandingPage.vue 控制。 */
+.vp-doc .ad-landing {
+  padding: 0;
+}
+
 .ad-btn {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 11px 22px;
-  border-radius: 999px;
+  justify-content: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 0 18px;
+  border-radius: 8px;
   border: 1px solid transparent;
   font-size: 14.5px;
   font-weight: 500;
   line-height: 1.2;
   text-decoration: none;
-  transition: transform 160ms ease, background-color 160ms ease, border-color 160ms ease,
-    box-shadow 160ms ease, opacity 160ms ease;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
 }
 
 .ad-btn--primary {
-  background: var(--vp-c-text-1);
-  color: var(--vp-c-bg);
-  box-shadow: 0 6px 18px rgba(16, 24, 40, 0.18);
+  background: var(--ad-accent);
+  color: #ffffff;
 }
 
 .ad-btn--primary:hover {
-  transform: translateY(-1px);
-  opacity: 0.9;
+  background: #1449b8;
 }
 
 .ad-btn--ghost {
-  border-color: var(--vp-c-divider);
-  background: var(--vp-c-bg);
-  color: var(--vp-c-text-1);
+  border-color: var(--ad-line-strong);
+  background: transparent;
+  color: var(--ad-text-1);
 }
 
 .ad-btn--ghost:hover {
-  transform: translateY(-1px);
-  border-color: var(--vp-c-text-3);
-  background: var(--vp-c-bg-soft);
+  border-color: var(--ad-text-1);
 }
 
-.vp-doc .ad-landing {
-  /* page 布局下正文不该继承文档排版 */
-  padding: 0;
+.ad-btn:focus-visible {
+  outline: 2px solid var(--ad-accent);
+  outline-offset: 2px;
+}
+
+.dark .ad-btn--primary {
+  color: #0d1220;
+}
+
+.dark .ad-btn--primary:hover {
+  background: #9cbcff;
 }
 
 @media (prefers-reduced-motion: reduce) {
