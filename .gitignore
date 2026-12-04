@@ -51,3 +51,9 @@ src-tauri/.cargo/
 
 # 桌面版产物收口目录（scripts/collect-release.mjs 生成）
 release/
+
+# models.dev 生成脚本的本地缓存（体积较大，不入库）
+.cache/
+
+# 宣传头图（源文件与 9 MB 级 2x 导出图，不入库）
+design/

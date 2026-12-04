@@ -53,6 +53,7 @@ const suffixIsAllowed = (tokens, from) => {
   return true;
 };
 
+// 歧义结果没有 preset，所有调用方都必须先判 ambiguous 再取值。
 const makeResult = (entry, confidence, matchedInput, contextHint) => ({
   preset: entry.model,
   confidence,
@@ -99,6 +100,9 @@ export const createModelPresetMatcher = (models) => {
     if (tokens.length === 0) return null;
 
     let bestLength = 0;
+    // 同样长度时优先「从开头就命中」的条目：inclusionai/ling-3.1-flash-1019
+    // 既匹配整条别名，也匹配去掉日期的短名，前者才是用户真正输入的模型。
+    let bestStart = Number.POSITIVE_INFINITY;
     let bestEntries = [];
     for (const entry of entries) {
       const length = entry.tokens.length;
@@ -113,10 +117,11 @@ export const createModelPresetMatcher = (models) => {
         }
         if (!matched) continue;
         if (!suffixIsAllowed(tokens, start + length)) continue;
-        if (length > bestLength) {
+        if (length > bestLength || (length === bestLength && start < bestStart)) {
           bestLength = length;
+          bestStart = start;
           bestEntries = [entry];
-        } else if (length === bestLength) {
+        } else if (length === bestLength && start === bestStart) {
           bestEntries.push(entry);
         }
       }

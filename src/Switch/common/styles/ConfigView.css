@@ -11,6 +11,8 @@
 .common-provider-collapse .t-collapse-panel__wrapper .t-collapse-panel__body { background: var(--td-bg-color-container); }
 .common-provider-collapse .t-collapse-panel__wrapper .t-collapse-panel__content { padding: 0 14px 14px; }
 .common-provider-header-left { display: flex; align-items: center; gap: 6px; min-width: 0; }
+/* 品牌图标：无底色，直接跟在名字前，与 14px 行高做视觉对齐。 */
+.common-provider-mark { margin-right: 2px; }
 .common-provider-header-right { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
 .common-provider-name { font-weight: 600; font-size: 14px; color: var(--td-text-color-primary); }
 .common-model-count { font-size: 12px; color: var(--td-text-color-placeholder); white-space: nowrap; }
@@ -21,6 +23,7 @@
 .common-models-section { border-top: 1px solid var(--td-border-level-1-color); padding-top: 8px; }
 .common-models-title { display: flex; justify-content: space-between; align-items: center; font-size: 13px; font-weight: 500; color: var(--td-text-color-placeholder); margin-bottom: 8px; }
 .common-model-item { display: flex; align-items: center; gap: 12px; padding: 6px 8px; border-radius: var(--td-radius-default); }
+.common-model-mark { margin-right: -4px; }
 .common-model-item:hover { background: var(--td-bg-color-container-hover); }
 .common-model-info {
   display: flex;
@@ -205,3 +208,8 @@
 .common-batch-flag-header:hover .common-batch-flag-label { display: none; }
 /* 已存在模型：ID 前小绿点 */
 .common-batch-exist-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--td-success-color); flex-shrink: 0; }
+
+/* 「添加供应商」的 models.dev 预填下拉：名称 + 模型数，与图标同一行。 */
+.common-provider-pick-option { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.common-provider-pick-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.common-provider-pick-count { flex: 0 0 auto; font-size: 12px; color: var(--td-text-color-placeholder); }

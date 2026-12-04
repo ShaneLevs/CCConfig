@@ -5,9 +5,11 @@ import {
   Button, Input, Select, Checkbox, Table, Dialog, MessagePlugin,
 } from "tdesign-vue-next";
 import { RefreshIcon } from "tdesign-icons-vue-next";
+import BrandMark from "../../../components/BrandMark.vue";
 import { CTX_OPTIONS, TOKENS_OPTIONS } from "../../../constants";
 import { formatNumber } from "../../../utils/format";
 import { findModelPreset, getPresetValues } from "../../../utils/modelPresets";
+import { modelBrandById } from "../../../utils/modelBrands";
 
 const { t } = useI18n();
 
@@ -95,7 +97,8 @@ const DEFAULT_BATCH_EDIT = () => ({
 const ensureBatchEdit = (m) => {
   if (batchEdits.value[m.id]) return;
   const presetResult = findModelPreset(m.id);
-  const preset = presetResult
+  // 歧义结果只有 candidates、没有 preset，必须先判掉再取值。
+  const preset = presetResult && !presetResult.ambiguous
     ? getPresetValues(presetResult.preset, presetResult.contextWindowOverride)
     : null;
   if (preset) presetMatchedCount.value += 1;
@@ -291,6 +294,7 @@ watch(() => props.visible, (v) => {
         <template #id="{ row }">
           <div class="common-batch-id-cell">
             <span v-if="batchExistingIds.has(row.id)" class="common-batch-exist-dot" :title="t('commonApp.batchAdd.existingHint')"></span>
+            <BrandMark :brand="modelBrandById(row.id)" :name="row.name || row.id" :size="14" />
             <span class="common-batch-item-id">{{ row.id }}</span>
           </div>
         </template>

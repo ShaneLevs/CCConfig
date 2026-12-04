@@ -20,7 +20,7 @@ const on1mChange = (checked) => emit("update:oneM", checked);
 const onModelBlur = (event) => {
   const value = String(event?.target?.value ?? props.modelValue ?? "").trim();
   const result = findModelPreset(value);
-  if (!result) return;
+  if (!result || result.ambiguous) return;
   const values = getPresetValues(result.preset, result.contextWindowOverride);
   if (values.contextWindow >= 1_000_000 && !props.oneM) emit("update:oneM", true);
 };

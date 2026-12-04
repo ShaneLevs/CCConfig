@@ -5,9 +5,11 @@ import {
   Dialog, Input, InputNumber, AutoComplete, Space, CheckboxGroup, Checkbox, Collapse, CollapsePanel, Select, MessagePlugin,
 } from "tdesign-vue-next";
 import DynamicKvEditor from "./DynamicKvEditor.vue";
+import BrandMark from "./BrandMark.vue";
 import ModelLimitsFields from "./ModelLimitsFields.vue";
 import { useAutoFetchModels } from "../composables/useAutoFetchModels";
 import { useModelPresetAutofill } from "../composables/useModelPresetAutofill";
+import { modelBrandById } from "../utils/modelBrands";
 import { filterModelOption } from "../utils/modelOptions";
 import {
   MODEL_API_TYPE_OPTIONS,
@@ -72,6 +74,8 @@ const {
 } = useAutoFetchModels();
 
 const { matchedPreset, resetBaseline, apply: applyModelPreset } = useModelPresetAutofill();
+// 命中预设时一并显示模型作者的品牌图标（图标来自 models.dev，离线内置）。
+const matchedBrand = computed(() => (matchedPreset.value ? modelBrandById(matchedPreset.value.id) : null));
 
 // 模型 ID 失焦：按本地预设表补齐空字段；供应商 /models 返回的值优先保留。
 const onModelIdBlur = () => {
@@ -292,6 +296,7 @@ const handleConfirm = () => {
             {{ t('model.fetchedCount', { count: autoModels.length }) }}
           </div>
           <div v-if="matchedPreset" class="common-form-hint common-preset-hint">
+            <BrandMark :brand="matchedBrand" :size="14" class="common-preset-mark" />
             {{ t('model.presetMatched', { name: matchedPreset.name }) }}
           </div>
         </template>

@@ -26,7 +26,8 @@ const hermesPresetContext = new WeakMap();
 const fillHermesModel = (row) => {
   if (!row) return;
   const result = findModelPreset(row.modelId);
-  if (!result) {
+  // 歧义结果只有 candidates、没有 preset
+  if (!result || result.ambiguous) {
     const last = hermesPresetContext.get(row);
     if (last && Number(row.contextLength) === last) row.contextLength = null;
     hermesPresetContext.delete(row);

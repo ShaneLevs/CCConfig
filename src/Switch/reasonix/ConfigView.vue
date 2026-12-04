@@ -445,7 +445,8 @@ const openOverrideDialog = (provider, modelId) => {
   overrideModel.value = modelId;
   const ov = provider.modelOverrides?.[modelId] || {};
   const presetResult = findModelPreset(modelId);
-  const preset = presetResult
+  // 歧义结果只有 candidates、没有 preset。
+  const preset = presetResult && !presetResult.ambiguous
     ? getPresetValues(presetResult.preset, presetResult.contextWindowOverride)
     : null;
   overrideForm.value = {

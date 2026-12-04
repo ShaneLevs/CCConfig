@@ -51,6 +51,7 @@
     "tauri:build": "npm run build:app && tauri build && node scripts/collect-release.mjs",
     "bump": "node scripts/bump-version.mjs",
     "version:check": "node scripts/check-versions.mjs",
+    "models:update": "node scripts/update-model-presets.mjs",
     "i18n:check": "node scripts/check-i18n.mjs",
     "routes:check": "node tests/smoke-app-routes-test.cjs",
     "services:check": "node tests/smoke-service-api-test.cjs",

@@ -1,6 +1,6 @@
 <script setup>
 
-import { ref, computed, onMounted } from "vue";
+import { h, ref, computed, onMounted } from "vue";
 import { useI18n } from "vue-i18n";
 import {
   Empty, Button, Tag, Space, Tooltip, Dialog, Input, MessagePlugin, Popconfirm, Select, Switch, Collapse, CollapsePanel,
@@ -13,9 +13,11 @@ import {
 import ApiKeyInput from "../../components/ApiKeyInput.vue";
 import DynamicKvEditor from "../../components/DynamicKvEditor.vue";
 import ModelFormDialog from "../../components/ModelFormDialog.vue";
+import BrandMark from "../../components/BrandMark.vue";
 import BatchAddModelsDialog from "./components/BatchAddModelsDialog.vue";
 import DispatchDialog from "./components/DispatchDialog.vue";
 import { formatNumber } from "../../utils/format";
+import { modelBrandById, providerBrand, providerPickerOptions } from "../../utils/modelBrands";
 import { MODEL_API_TYPE_OPTIONS } from "../../constants";
 import { useFirstProviderExpand } from "../../composables/useFirstProviderExpand";
 import "./styles/ConfigView.css";
@@ -33,6 +35,13 @@ const MODALITY_LABEL_KEYS = {
   pdf: "model.modality.pdf",
 };
 const modalityLabel = (value) => (MODALITY_LABEL_KEYS[value] ? t(MODALITY_LABEL_KEYS[value]) : value);
+
+// 模型行图标：按预设表识别作者（Claude → Anthropic、GLM → Zhipu）；认不出时不显示。
+const modelMark = (model) => modelBrandById(model && model.id);
+
+// 供应商行图标：名字 / Base URL 命中 models.dev 的品牌时显示，自建中转这类认不出的留空。
+const providerMark = (provider) =>
+  providerBrand(provider && provider.name, provider && provider.baseUrl);
 
 // 模型列表第二列：压成一行展示，超出部分省略，完整内容放在 title 里。
 const modelMetaText = (m) => {
@@ -251,7 +260,40 @@ const handleSaveProvider = async () => {
 
 const openAddProviderDialog = () => {
   addProviderForm.value = { name: '', apiKey: '', baseUrl: '', api: 'openai-completions', headers: [], authHeader: true };
+  pickedProviderId.value = '';
   addProviderDialog.value = true;
+};
+
+// ==================== 从 models.dev 预填供应商 ====================
+// 目录里只保留能直接给出 Base URL 与协议的条目；选一个就把名称 / Base URL / 协议填好，
+// 用户只需补 API Key。图标与名称同样来自生成期的 modelBrands.json。
+const pickedProviderId = ref('');
+const PROVIDER_PICKER = providerPickerOptions();
+// 选项内容用 option.content 渲染函数：Select 的 #option 插槽并不存在，
+// 而 content 只在面板里生效，选中后输入框仍显示纯文本 label。
+const providerPickerList = computed(() =>
+  PROVIDER_PICKER.map((item) => ({
+    value: item.id,
+    label: item.name,
+    content: () =>
+      h('div', { class: 'common-provider-pick-option' }, [
+        h(BrandMark, { brand: item, name: item.name, size: 16 }),
+        h('span', { class: 'common-provider-pick-name' }, item.name),
+        h('span', { class: 'common-provider-pick-count' }, String(item.modelCount)),
+      ]),
+  })),
+);
+const pickedProvider = computed(() => PROVIDER_PICKER.find((item) => item.id === pickedProviderId.value) || null);
+
+const handlePickProvider = (id) => {
+  const item = PROVIDER_PICKER.find((entry) => entry.id === id);
+  if (!item) return;
+  addProviderForm.value = {
+    ...addProviderForm.value,
+    name: item.name || item.id,
+    baseUrl: item.baseUrl || '',
+    api: item.apiType || 'openai-completions',
+  };
 };
 
 const handleAddProvider = async () => {
@@ -500,6 +542,7 @@ onMounted(refresh);
         >
           <template #header>
             <div class="common-provider-header-left">
+              <BrandMark :brand="providerMark(prov)" :name="prov.name" :size="16" class="common-provider-mark" />
               <span class="common-provider-name">{{ prov.name }}</span>
               <Tag size="small" variant="outline">{{ prov.api || 'openai-completions' }}</Tag>
             </div>
@@ -560,6 +603,7 @@ onMounted(refresh);
               </Space>
             </div>
             <div class="common-model-item" v-for="m in prov.models" :key="m.id">
+              <BrandMark :brand="modelMark(m)" :name="m.name || m.id" :size="16" class="common-model-mark" />
               <div class="common-model-info">
                 <span class="common-model-name common-copyable" :title="`${m.id}\n${t('commonApp.config.clickToCopy')}`" @click="copyText(m.id)">{{ m.id }}</span>
                 <span v-if="m.name && m.name !== m.id" class="common-model-sub" :title="m.name">{{ m.name }}</span>
@@ -713,6 +757,20 @@ onMounted(refresh);
       @confirm="handleAddProvider"
     >
       <div class="common-edit-form">
+        <div class="common-form-item">
+          <label>{{ t('commonApp.config.providerPickLabel') }}</label>
+          <Select
+            :value="pickedProviderId"
+            :options="providerPickerList"
+            filterable
+            clearable
+            :placeholder="t('commonApp.config.providerPickPlaceholder')"
+            @change="(v) => { pickedProviderId = v; handlePickProvider(v); }"
+          />
+          <div v-if="pickedProvider" class="common-form-hint">
+            {{ t('commonApp.config.providerPickHint', { name: pickedProvider.name }) }}
+          </div>
+        </div>
         <div class="common-form-item">
           <label>{{ t('commonApp.config.providerName') }} <span class="common-form-required">*</span></label>
           <Input v-model="addProviderForm.name" :placeholder="t('commonApp.config.providerNameExample')" />
