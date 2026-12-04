@@ -84,6 +84,11 @@ const { refreshAutoRouteEnabled } = useAutoRouteStatus();
 const settingsTab = ref("general");
 // 桌面版 bridge 在 Vue 挂载前就给 <html> 打了 is-desktop，uTools 版没有这个类
 const isDesktop = document.documentElement.classList.contains("is-desktop");
+// 页面级空白区域的拖动（页面根 / 内容容器）只在 macOS 桌面版启用：
+// 那里是 overlay 透明标题栏，标题栏高度的留白也属于页面。Windows 保留原生标题栏，
+// 沿用原有「只有标题行可拖」的行为。
+const ownsWindowDrag =
+  isDesktop && !document.documentElement.classList.contains("is-windows");
 const { hasUpdate, check: checkForUpdate } = useAppUpdate();
 // 弹窗尺寸固定（宽度写在模板里，高度见 .settings-body）：切换页签不再改弹窗大小，
 // 各页签内容在固定高度内自适应（超出则内容区滚动）。
@@ -267,16 +272,19 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="page">
-    <!-- 桌面版 overlay 标题栏：顶部这条带子是页面自己的背景，原生标题栏不再管拖动，
-         交给 Tauri 内置的 drag.js（data-tauri-drag-region）驱动窗口拖动 / 双击最大化。
-         uTools 版 --cc-desktop-titlebar 为 0，元素高度 0，不拦截任何事件。 -->
-    <div class="window-drag-strip" data-tauri-drag-region />
+  <!-- 拖动区不要做成 fixed 浮层：浮层会盖住滚动到顶部的内容并吞掉点击。
+       这里交给 Tauri 内置 drag.js（data-tauri-drag-region）按事件目标判定：
+       无值 = 只有直接点在容器空白处才拖动，点在子元素上不拖动；"deep" = 整棵子树。
+       页面根与内容容器都标上无值区域，顶部留白 / 卡片间隙仍可拖窗口，
+       内容区元素（含滚动到顶部的按钮、输入框）照常收到点击。uTools 不认这个属性，无副作用。 -->
+  <div class="page" :data-tauri-drag-region="ownsWindowDrag ? '' : null">
     <!-- 侧栏与内容同级组成 flex 行整体居中；进出场动画见样式 .rail-* -->
     <Transition name="rail">
       <AgentSideRail v-if="showAgentRail" @select="switchApp" />
     </Transition>
-    <div class="container">
+    <div class="container" :data-tauri-drag-region="ownsWindowDrag ? '' : null">
+      <!-- 顶部标题行整棵子树可拖：内部按钮是 clickable 元素会自动阻断，
+           TDesign 下拉触发器额外标 false。 -->
       <div class="header" data-tauri-drag-region="deep">
         <div class="header-left">
           <img
@@ -603,16 +611,6 @@ onUnmounted(() => {
   justify-content: space-between;
   align-items: center;
   margin-bottom: 8px;
-}
-/* 桌面版 overlay 标题栏拖拽区（Tauri 内置 drag.js 识别 data-tauri-drag-region）：
-   高度吃 --cc-desktop-titlebar，uTools 版为 0 → 不占位、不拦截事件。 */
-.window-drag-strip {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: var(--cc-desktop-titlebar, 0px);
-  z-index: 900;
 }
 .header-left {
   display: flex;
