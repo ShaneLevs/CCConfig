@@ -580,30 +580,84 @@ const formatTime = (ts) => {
 
 // 进行中的请求行（preload 在解析出目标模型时就插行，finish 时补 status/ms）
 const isPending = (log) => log.status === null || log.status === undefined;
-const logMs = (log) => (isPending(log) ? now.value - log.time : log.ms) + "ms";
+const elapsedMs = (log) => (isPending(log) ? now.value - log.time : log.ms);
+// 耗时按量级换单位：毫秒级保留 ms，秒级一位小数，分钟级拆成分秒，避免 123456ms 这种读不出量级的数字
+const fmtElapsed = (ms) => {
+  const value = Math.max(0, Math.round(Number(ms) || 0));
+  if (value < 1000) return `${value}ms`;
+  if (value < 60000) return `${(value / 1000).toFixed(1)}s`;
+  return `${Math.floor(value / 60000)}m${String(Math.round((value % 60000) / 1000)).padStart(2, "0")}s`;
+};
 // 映射日志展示用户在下拉框里看到的完整目标路径；直连模式仍展示网关实际使用的模型 ID
 const logModelLabel = (log) => (log.alias ? routeTargetLabel(log.provider, log.model) : log.model || "-");
 
-// 日志行每条 usage 展示：↑输入 ↓输出 + 缓存读标记（c 前缀），悬停 title 看精确值。
-// anthropic 的 input 不含缓存，展示用总 prompt 需加回 cache_read/write（与统计口径一致）
 const fmtTokensK = (n) => formatStat(n, { decimals: 1, trimZero: true });
-const logUsage = (log) => {
+const fmtPct = (ratio) => {
+  const v = Math.round(ratio * 1000) / 10;
+  return (v % 1 ? v.toFixed(1) : String(v)) + "%";
+};
+// 总输入 = 未缓存输入 + 缓存读 + 缓存写。canonical.normalizeUsage 把三种协议的 inputTokens
+// 统一归成「未缓存输入」，所以这里不必按 target 协议分支；旧的 anthropic 分支会漏掉其他协议
+// 的缓存，导致同一条请求换个上游协议就少算输入。
+const logPromptTokens = (u) =>
+  (u.inputTokens || 0) + (u.cacheReadTokens || 0) + (u.cacheWriteTokens || 0);
+// 缓存命中率 = 缓存读 token ÷ 总输入 token（与 preload recordStats、上方统计区同一口径）。
+// 上游没报缓存字段时（多数 OpenAI 兼容供应商不带 cached_tokens）区分不出「真没命中」和
+// 「不支持统计」，一律返回 null 显示占位符，不把缺失数据写成 0%。
+const logCacheHit = (log) => {
   const u = log.usage;
   if (!u) return null;
+  const prompt = logPromptTokens(u);
   const cached = u.cacheReadTokens || 0;
-  const prompt = log.target === "anthropic-messages"
-    ? (u.inputTokens || 0) + cached + (u.cacheWriteTokens || 0)
-    : u.inputTokens || 0;
+  if (!prompt || (!cached && !(u.cacheWriteTokens || 0))) return null;
+  return cached / prompt;
+};
+
+// 「最近请求」第二行的信息块：来源 / 输入 / 输出 / 缓存读 / 缓存写 / 缓存命中，悬停看精确值。
+// 没有 usage 或上游还没回 token 时只留能确定的项，避免一排 0。
+const logParts = (log) => {
+  const parts = [];
+  if (log.client) parts.push({ key: "client", text: log.client, title: log.client });
+  const u = log.usage;
+  if (!u) return parts;
+  const prompt = logPromptTokens(u);
   const out = u.outputTokens || 0;
-  if (!prompt && !out) return null;
-  let text = `↑${fmtTokensK(prompt)} ↓${fmtTokensK(out)}`;
-  const titleParts = [`prompt ${prompt}`, `completion ${out}`];
+  if (!prompt && !out) return parts;
+  const cached = u.cacheReadTokens || 0;
+  parts.push({
+    key: "input",
+    text: `${t('commonApp.autoRoute.logInput')} ${fmtTokensK(prompt)}`,
+    // 输入是含缓存的总量（与上方统计区的 promptTokens 同口径），缓存读/写是它的子集
+    title: `${t('commonApp.autoRoute.logInput')} ${prompt}（${t('commonApp.autoRoute.logInputHint')}）`,
+  });
+  parts.push({
+    key: "output",
+    text: `${t('commonApp.autoRoute.logOutput')} ${fmtTokensK(out)}`,
+    title: `${t('commonApp.autoRoute.logOutput')} ${out}`,
+  });
   if (cached) {
-    text += ` c${fmtTokensK(cached)}`;
-    titleParts.push(`${t('commonApp.autoRoute.cacheRead')} ${cached}`);
+    parts.push({
+      key: "cacheRead",
+      text: `${t('commonApp.autoRoute.cacheRead')} ${fmtTokensK(cached)}`,
+      title: `${t('commonApp.autoRoute.cacheRead')} ${cached}`,
+    });
   }
-  if (u.cacheWriteTokens) titleParts.push(`${t('commonApp.autoRoute.cacheWrite')} ${u.cacheWriteTokens}`);
-  return { text, title: titleParts.join(" / ") };
+  if (u.cacheWriteTokens) {
+    parts.push({
+      key: "cacheWrite",
+      text: `${t('commonApp.autoRoute.cacheWrite')} ${fmtTokensK(u.cacheWriteTokens)}`,
+      title: `${t('commonApp.autoRoute.cacheWrite')} ${u.cacheWriteTokens}`,
+    });
+  }
+  const hit = logCacheHit(log);
+  parts.push({
+    key: "cacheHit",
+    text: `${t('commonApp.autoRoute.logCacheHit')} ${hit === null ? "—" : fmtPct(hit)}`,
+    title: hit === null
+      ? t('commonApp.autoRoute.logCacheHitNoData')
+      : `${t('commonApp.autoRoute.logCacheHitHint')} ${fmtPct(hit)}`,
+  });
+  return parts;
 };
 
 const formatNumber = (n) => {
@@ -1001,9 +1055,11 @@ onUnmounted(() => {
         <div class="autoroute-log-meta">
           <Tag v-if="isPending(log)" size="small" theme="primary" variant="light">{{ t('commonApp.autoRoute.pending') }}</Tag>
           <Tag v-else size="small" :theme="log.status < 400 ? 'success' : 'danger'">{{ log.status }}</Tag>
-          <span v-if="logUsage(log)" class="autoroute-log-usage" :title="logUsage(log).title">{{ logUsage(log).text }}</span>
+          <span class="autoroute-log-elapsed" :title="`${t('commonApp.autoRoute.logElapsed')} ${elapsedMs(log)}ms`">
+            {{ t('commonApp.autoRoute.logElapsed') }} {{ fmtElapsed(elapsedMs(log)) }}
+          </span>
+          <span v-for="part in logParts(log)" :key="part.key" class="autoroute-log-fact" :title="part.title">{{ part.text }}</span>
           <span v-if="log.error" class="autoroute-log-error" :title="log.error">{{ log.error }}</span>
-          <span class="autoroute-log-ms">{{ logMs(log) }}</span>
         </div>
       </div>
     </div>

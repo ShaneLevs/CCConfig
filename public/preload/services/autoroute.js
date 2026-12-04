@@ -70,6 +70,37 @@ const gatewayAuthorized = (req, config) => {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 };
 
+// 请求来源：按客户端 User-Agent 折叠成一个短标签（Claude Code / Codex / OpenCode …），
+// 供「最近请求」第二行排查「这条是谁发的」。只做前缀识别，认不出就保留 UA 首段。
+const CLIENT_UA_LABELS = [
+  ["claude-cli", "Claude Code"],
+  ["codex_cli", "Codex"],
+  ["codex-cli", "Codex"],
+  ["opencode", "OpenCode"],
+  ["kimi", "Kimi Code"],
+  ["minimax", "MiniMax Code"],
+  ["qoder", "Qoder"],
+  ["zcode", "ZCode"],
+  ["hermes", "Hermes"],
+  ["dsh", "DSH"],
+  ["grok", "Grok Build"],
+  ["cline", "Cline"],
+  ["command-code", "Command Code"],
+  ["commandcode", "Command Code"],
+  ["reasonix", "Reasonix"],
+];
+const clientLabelOf = (req) => {
+  const ua = String((req.headers && req.headers["user-agent"]) || "").trim();
+  if (!ua) return "";
+  const lower = ua.toLowerCase();
+  for (const [prefix, label] of CLIENT_UA_LABELS) {
+    if (lower.startsWith(prefix)) return label;
+  }
+  // 认不出：只留 UA 的产品段（第一个空白前），去掉版本号，限制长度避免撑破行
+  const head = ua.split(/\s+/)[0].split("/")[0];
+  return head.slice(0, 24);
+};
+
 // ==================== 配置（uTools DB，按电脑隔离） ====================
 
 const sanitizeMappingTarget = (target) => ({
@@ -775,10 +806,12 @@ const handleRequest = async (req, res) => {
   let logged = false;
   let targetApi = ""; // 出站协议，进入转发阶段才记录（供日志展示转换链路）
   let liveLog = null; // 进行中的日志行：解析出目标模型时创建，finish 原地补全
+  const client = clientLabelOf(req); // 客户端来源标签（认不出为空串，日志行不展示）
   const finish = (entry) => {
     if (logged) return;
     logged = true;
     const done = { status: entry.status, ms: Date.now() - started, target: targetApi, ...entry };
+    if (client && !done.client) done.client = client;
     // 客户端已经走了（上游被守卫中止）：对客户端来说这次调用就是 499，不计成功
     if (guard.gone) {
       done.status = 499;
@@ -917,6 +950,7 @@ const handleRequest = async (req, res) => {
       provider: candidates[0].provider.name,
       model: candidates[0].model.id,
       ...(alias ? { alias } : {}),
+      ...(client ? { client } : {}),
     });
 
     // 单次上游尝试：成功时自行写响应并 finish；失败且尚未向客户端写任何字节时返回结构化错误，

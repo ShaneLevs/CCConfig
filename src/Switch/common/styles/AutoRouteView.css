@@ -206,6 +206,9 @@
 .autoroute-log-main,
 .autoroute-log-meta { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .autoroute-log-main { overflow: hidden; }
+/* 第二行信息多且窄窗口不能破版：允许换行（保持数字/标签整体换行，不在词中间断开），
+   空间不够时整块折到下一行，不会横向溢出 */
+.autoroute-log-meta { flex-wrap: wrap; row-gap: 2px; }
 .autoroute-log-route { display: flex; flex: 1 1 auto; align-items: center; gap: 6px; min-width: 0; }
 .autoroute-log-time { flex-shrink: 0; color: var(--td-text-color-placeholder); font-variant-numeric: tabular-nums; }
 .autoroute-log-model { flex: 1 1 auto; min-width: 0; color: var(--td-text-color-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -213,12 +216,20 @@
 .autoroute-log-alias { color: var(--td-brand-color); max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex-shrink: 0; }
 .autoroute-log-model.is-mapped-target { color: var(--td-text-color-secondary); }
 .autoroute-log-flag { flex-shrink: 0; font-size: 11px; color: var(--td-brand-color); }
-/* 每条 usage：紧凑小字，悬停看精确值 */
-.autoroute-log-usage { font-size: 11px; color: var(--td-text-color-placeholder); font-variant-numeric: tabular-nums; flex-shrink: 0; }
-/* 报错原因：占满剩余宽度，超长省略，悬停 title 看全文 */
-.autoroute-log-error { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--td-error-color); }
+/* 第二行的信息块（耗时 / 来源 / 输入 / 输出 / 缓存）：紧凑小字，悬停看精确值。
+   每项自身不可换行（否则「缓存命中 62.5%」会被拆成两行），整体随 flex-wrap 折行 */
+.autoroute-log-elapsed,
+.autoroute-log-fact {
+  font-size: 11px;
+  color: var(--td-text-color-placeholder);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.autoroute-log-fact { padding-left: 6px; border-left: 1px solid var(--td-component-stroke); }
+/* 报错原因：有足够空间时跟在同行信息后；不足一行时整块折到下一行铺满，保持可读，悬停 title 看全文 */
+.autoroute-log-error { flex: 1 1 160px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--td-error-color); }
 .autoroute-log-arrow { flex-shrink: 0; color: var(--td-text-color-placeholder); }
-.autoroute-log-ms { flex-shrink: 0; color: var(--td-text-color-placeholder); margin-left: auto; font-variant-numeric: tabular-nums; }
 .autoroute-dispatch-form { display: flex; flex-direction: column; gap: 10px; }
 .autoroute-dispatch-agents { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
 .autoroute-dispatch-agent { display: flex; align-items: center; gap: 6px; cursor: pointer; padding: 4px 8px; border-radius: var(--td-radius-default); }
