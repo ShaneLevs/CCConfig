@@ -1,4 +1,4 @@
-# CCConfig
+# AgentDeck
 
 [简体中文](README.md) | **English**
 
@@ -7,7 +7,7 @@
 [![uTools](https://img.shields.io/badge/uTools-plugin-1a73e8)](https://u.tools/)
 [![Tauri](https://img.shields.io/badge/Tauri-v2-24C8D8)](https://tauri.app/)
 [![Vue](https://img.shields.io/badge/Vue-3-42b883)](https://vuejs.org/)
-[![GitHub stars](https://img.shields.io/github/stars/ShaneLevs/CCConfig?style=social)](https://github.com/ShaneLevs/CCConfig/stargazers)
+[![GitHub stars](https://img.shields.io/github/stars/ShaneLevs/AgentDeck?style=social)](https://github.com/ShaneLevs/AgentDeck/stargazers)
 
 A multi-app AI configuration manager, shipped as both a [uTools](https://u.tools/) plugin and a standalone desktop app (macOS / Windows).
 
@@ -28,7 +28,7 @@ It gives fifteen AI coding CLIs a single place to manage API providers, models, 
 
 ### Subscription privacy notice
 
-The subscription quota feature reads local browser cookies, or uses an API key you paste, only after you enable the feature and add a subscription. On macOS, reading browser cookies decrypts the corresponding "Safe Storage" key through the system Keychain. Cookies and API keys are stored locally with AES-256-CBC encryption; the key is generated in `~/.ccconfig/crypto.key`, is readable only by the current user, and is never included in uTools sync. Credentials are sent only to the corresponding official domains: `open-design.ai` / `amr-api.open-design.ai`, `opencode.ai`, and `api.commandcode.ai`. They are never uploaded to CCConfig servers or shared with any model provider. Common Config links store only the provider name and read the current key on every refresh instead of copying it. You can remove a subscription under "Common Config → Subscription", or disable the feature in Settings; once disabled, browser cookies are no longer read and quota APIs are no longer called.
+The subscription quota feature reads local browser cookies, or uses an API key you paste, only after you enable the feature and add a subscription. On macOS, reading browser cookies decrypts the corresponding "Safe Storage" key through the system Keychain. Cookies and API keys are stored locally with AES-256-CBC encryption; the key is generated in `~/.ccconfig/crypto.key`, is readable only by the current user, and is never included in uTools sync. Credentials are sent only to the corresponding official domains: `open-design.ai` / `amr-api.open-design.ai`, `opencode.ai`, and `api.commandcode.ai`. They are never uploaded to AgentDeck servers or shared with any model provider. Common Config links store only the provider name and read the current key on every refresh instead of copying it. You can remove a subscription under "Common Config → Subscription", or disable the feature in Settings; once disabled, browser cookies are no longer read and quota APIs are no longer called.
 
 ## Supported apps
 
@@ -54,17 +54,17 @@ Field-level rules for every app are documented in [docs/architecture.md](docs/ar
 
 ## Installation
 
-**uTools plugin** — search for **CCConfig** in the uTools plugin store.
+**uTools plugin** — search for **AgentDeck** in the uTools plugin store.
 
-**Desktop app (macOS / Windows)** — download the `.dmg` (macOS) or `*-setup.exe` (Windows) from [Releases](https://github.com/ShaneLevs/CCConfig/releases). Publishing a release makes GitHub Actions build and attach both installers automatically. Both require Node.js ≥ 18 on your machine (the app deliberately does not bundle a runtime).
+**Desktop app (macOS / Windows)** — download the `.dmg` (macOS) or `*-setup.exe` (Windows) from [Releases](https://github.com/ShaneLevs/AgentDeck/releases). Publishing a release makes GitHub Actions build and attach both installers automatically. Both require Node.js ≥ 18 on your machine (the app deliberately does not bundle a runtime).
 
 Local build (current platform):
 
 ```bash
 npm install
 npm run tauri:build
-# macOS → release/CCConfig_<version>_<arch>.dmg
-# Windows → release/CCConfig_<version>_x64-setup.exe
+# macOS → release/AgentDeck_<version>_<arch>.dmg
+# Windows → release/AgentDeck_<version>_x64-setup.exe
 # Tauri's own output stays in src-tauri/target/release/bundle/;
 # scripts/collect-release.mjs copies it to release/
 ```
@@ -75,15 +75,15 @@ If Node was installed via nvm/fnm/volta and the app cannot find it when launched
 
 ```bash
 # macOS
-CCCONFIG_NODE=$(which node) open -a CCConfig
+CCCONFIG_NODE=$(which node) open -a AgentDeck
 # Windows (PowerShell: set the variable, then launch the app)
 $env:CCCONFIG_NODE = (Get-Command node).Source
-& "C:\Path\To\CCConfig.exe"
+& "C:\Path\To\AgentDeck.exe"
 ```
 
 ## Usage
 
-In uTools, type a keyword to open the matching app — `CCConfig` / `通用配置`, `Claude Code配置`, `OpenCode配置`, `Pi Agents配置`, `omp配置`, `Reasonix配置`, `Codex配置`, `Kimi Code配置`, `MiniMax Code配置`, `Qoder配置`, `ZCode配置`, `Hermes配置`, `dsh配置`, `Grok Build配置`, `Cline配置`, `Command Code配置`. Pasting a SkillHub / ModelScope link, a skills.sh skill page URL or an `npx skills add` command opens Skill install; `pi install <package>` opens Pi extension install.
+In uTools, type a keyword to open the matching app — `AgentDeck` / `通用配置`, `Claude Code配置`, `OpenCode配置`, `Pi Agents配置`, `omp配置`, `Reasonix配置`, `Codex配置`, `Kimi Code配置`, `MiniMax Code配置`, `Qoder配置`, `ZCode配置`, `Hermes配置`, `dsh配置`, `Grok Build配置`, `Cline配置`, `Command Code配置`. Pasting a SkillHub / ModelScope link, a skills.sh skill page URL or an `npx skills add` command opens Skill install; `pi install <package>` opens Pi extension install.
 
 The desktop app has no search box: it opens on Common Config and you switch apps from the left rail.
 
@@ -119,7 +119,7 @@ gh release create vX.Y.Z --generate-notes
 - The tag must equal `v` + the `package.json` version. Publish a normal Release (not draft / prerelease) so the desktop build runs and the version is picked up by `releases/latest`.
 - Desktop auto-update requires the Actions secret `TAURI_SIGNING_PRIVATE_KEY`. The private key must match `plugins.updater.pubkey` in `src-tauri/tauri.conf.json`; add `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` if the key has a password. Without the secret, only regular installers are published and no update artifacts are generated.
 - The `updater-manifest` CI job merges platform `.sig` files and uploads `latest.json`. After publishing, confirm the Release contains the dmg / exe / `.app.tar.gz` / `.sig` / `latest.json`.
-- Update endpoint: `https://github.com/ShaneLevs/CCConfig/releases/latest/download/latest.json`. Versions only move forward; never reuse or overwrite the tag / assets of a published version. Ship a new patch release instead.
+- Update endpoint: `https://github.com/ShaneLevs/AgentDeck/releases/latest/download/latest.json`. Versions only move forward; never reuse or overwrite the tag / assets of a published version. Ship a new patch release instead.
 - macOS updater bundles require the `app` build target (the workflow uses `--bundles app,dmg`); the uTools plugin still needs `dist/` uploaded manually.
 
 ## Tech Stack

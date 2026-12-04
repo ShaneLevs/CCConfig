@@ -43,7 +43,7 @@ const main = async () => {
 
   await check('双形态 Agent：CLI 在、桌面版不在 → forms 两段且各自状态正确', async () => {
     const r = await probeAgent(
-      { id: 'x', cli: ['node'], desktop: ['CCConfigNoSuchApp'] },
+      { id: 'x', cli: ['node'], desktop: ['AgentDeckNoSuchApp'] },
       env,
     )
     assert.strictEqual(r.installed, true)
@@ -55,7 +55,7 @@ const main = async () => {
 
   await check('双形态 Agent：两者都不在 → installed=false，forms 仍带两段（都是未安装）', async () => {
     const r = await probeAgent(
-      { id: 'x', cli: [MISSING], desktop: ['CCConfigNoSuchApp'] },
+      { id: 'x', cli: [MISSING], desktop: ['AgentDeckNoSuchApp'] },
       env,
     )
     assert.strictEqual(r.installed, false)
@@ -66,7 +66,7 @@ const main = async () => {
 
   await check('CLI 探测与桌面版探测并行：二者耗时接近单个超时，而不是相加', async () => {
     const started = Date.now()
-    await probeAgent({ id: 'x', cli: [MISSING], desktop: ['CCConfigNoSuchApp'] }, env)
+    await probeAgent({ id: 'x', cli: [MISSING], desktop: ['AgentDeckNoSuchApp'] }, env)
     const ms = Date.now() - started
     // 串行时至少两次 ENOENT 查找 + 一次 plutil 调用；并行下应远低于单次 3s 超时
     assert.ok(ms < 3000, `耗时 ${ms}ms 超过单次探测超时`)

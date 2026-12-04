@@ -1,6 +1,6 @@
 # AGENTS.md
 
-CCConfig 同时发行 uTools 插件与 Tauri 桌面版，业务代码共用一份。它管理 Claude Code、OpenCode、Pi、omp、Reasonix、Codex、Kimi Code、MiniMax Code、Qoder、ZCode、Hermes、DSH、Grok Build、Cline、Command Code 十五个 Agent 的 API 配置；多数 Agent 还支持使用统计，部分支持 MCP / Skill / Plugin。另有「通用配置」，承载跨 Agent 主数据、通用 MCP / Skill、网关、模型下发和订阅用量。
+AgentDeck 同时发行 uTools 插件与 Tauri 桌面版，业务代码共用一份。它管理 Claude Code、OpenCode、Pi、omp、Reasonix、Codex、Kimi Code、MiniMax Code、Qoder、ZCode、Hermes、DSH、Grok Build、Cline、Command Code 十五个 Agent 的 API 配置；多数 Agent 还支持使用统计，部分支持 MCP / Skill / Plugin。另有「通用配置」，承载跨 Agent 主数据、通用 MCP / Skill、网关、模型下发和订阅用量。
 
 ## 常用命令
 
@@ -17,7 +17,7 @@ npm run services:check
 npm run bump -- 1.0.2  # 同步 5 处版本号，勿手改单个文件
 ```
 
-提交前缀：`feat:` / `fix:` / `style:` / `docs:` / `refactor:` + 中文描述。`origin` 为 ShaneLevs/CCConfig，日常直接提交 `main`。
+提交前缀：`feat:` / `fix:` / `style:` / `docs:` / `refactor:` + 中文描述。`origin` 为 ShaneLevs/AgentDeck，日常直接提交 `main`。
 
 版本号落点：`package.json`、`src-tauri/tauri.conf.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`、`public/plugin.json`。`scripts/version-files.mjs` 是唯一清单。发版顺序：`bump` → `version:check`（含 uTools 发版门禁）→ `npm run build` → 提交推送 → 小写 `vX.Y.Z` tag → `gh release create --generate-notes`。`.agents/skills/utools-plugin-selfcheck/SKILL.md` 的自查只在用户明确要求时执行（需要时新开子代理，只读、不执行插件代码；有「必须整改」即停止发版），不作为每次发版的固定步骤。Release 发布后 CI 用 macOS / Windows runner 构建 dmg 与 NSIS exe 并覆盖上传同名资产；workflow 必须已在 `main`。uTools 仍手动上传 `dist/`。tag 必须等于 `v` + `package.json` 版本。CI 失败可 `gh run rerun <id> --failed`；兜底本地 `tauri:build` 后 `gh release upload --clobber`。
 
@@ -31,7 +31,8 @@ npm run bump -- 1.0.2  # 同步 5 处版本号，勿手改单个文件
 - **自动刷新**：`index.vue` 调 `providePageContext(activeTab)`；`v-show` 页面用 `usePageRefresh(app, tab, refresh)`，首屏也用同一 refresh。刷新按钮绑定 `loading || autoRefreshing`，自动刷新至少显示 400ms。`ConfigView` 通常因 `v-if` 重建，用 `onMounted(refreshNow)`。
 - **共享 DB**：uTools 与桌面版共用 `~/.ccconfig/db`（`public/preload/services/local-db.js`，一文档一 JSON，写穿、无进程内缓存）。uTools 首次装载把宿主 DB 导入本地库（`db-import.js`，宿主旧库保留）：统计档按天合并（同 agent 同一天取较大 tokens），其余按 `updatedAt`；导入标记带逻辑版本，升级后会自动重跑一次合并；其他设备同步进宿主 DB 的机器档会被 `shouldImport()` 过滤掉。渲染层通过 `window.ccconfigDb` 访问，preload services 通过 `services/db.js`。设备 ID 统一用桌面算法（`ccconfig_runtime_id`），两端一致。API Key 用 AES-256-CBC 加密。机器隔离文档统一带 `_<nativeId>`，包括自动网关、Env 额外字段、通用 MCP 本地状态、统计缓存、Agent 显隐、外观、语言等；旧共享档只作迁移种子。切换 Claude 配置 = 写 managed env + 清非 managed + 合并 extra fields，激活 ID 在 `ccconfig_active_config_id`。
 - **跨设备同步**：本地库不参与 uTools 云同步，可移植文档（`portable-docs.js`：通用供应商/模型、通用 MCP、env 字段候选、分组顺序、`ccconfig_config_*`）由 `utools-sync.js` 双写回 `utools.db`，并靠 uTools「数据同步」在设备间流转。镜像前必须经 `portable-sanitize.js` 清空供应商 API Key、MCP env/headers、请求头、Claude 配置 key 与 extraFields 等敏感值；从云端拉回时不能用空值覆盖本机已有凭据。写入即时镜像；装载/进入时做 host ↔ local ↔ `ccconfig_utools_sync_state` 快照的三向合并。`replicateStateFromCloud()` 为 `1` 时只拉不推并轮询，拉完重跑一次旧库导入再完整合并。桌面端无 `utools.db`，`start()` 返回 `false`。新增可移植文档必须登记到 `portable-docs.js`，机器档不要登记。
-- **旧名兼容**：历史名 CCSwitch 只能作为数据兼容常量存在。JS 集中在 `services/legacy.js`；`db-migrate.js` 幂等迁移 `ccswitch_*` 文档和旧密文；Rust 常量在 `main.rs` / `node_runtime.rs`，桌面 shim 也保留旧目录与 nativeId 缓存回退。设备 ID 哈希种子和旧文档 ID 永不可改。uTools 旧宿主 DB 由 `db-import.js` 一次性导入共享库，导入时重写 `_<宿主 nativeId>` 并保留宿主旧库。
+- **旧名兼容**：历史名 CCSwitch、CCConfig 只能作为数据兼容常量存在。JS 集中在 `services/legacy.js`；`db-migrate.js` 幂等迁移 `ccswitch_*` 文档和旧密文；Rust 常量在 `main.rs` / `node_runtime.rs`，桌面 shim 也保留旧目录与 nativeId 缓存回退。设备 ID 哈希种子和旧文档 ID 永不可改。uTools 旧宿主 DB 由 `db-import.js` 一次性导入共享库，导入时重写 `_<宿主 nativeId>` 并保留宿主旧库。
+- **改名层次（AgentDeck）**：产品名是 AgentDeck，内部标识仍用 `ccconfig`（数据目录 `~/.ccconfig`、`ccconfig_*` 文档 ID/事件名/密钥、`CCCONFIG_*` 环境变量、`ccconfig` crate 名与 bundle identifier）。改显示名只动 i18n、`AboutSettings.vue`、`plugin.json`、`tauri.conf.json` 的 `productName`、Rust 窗口标题与 README；磁盘字面量保持在 `legacy.js` / `main.rs` 常量区。
 - **Skill**：停用目录在 skills 根目录**同级** `.disabled/`，不能放进根目录内。扫描必须用 `fs-utils.js` 的 `isDirEntry` / `isFileEntry` / `countEntries` 跟随软链；删除必须用 `rmEntry`，软链只删链接。不要裸用 `Dirent.isDirectory()` 或递归 `fs.rmSync`。通用 Skill 场景按机器存 `ccconfig_skill_scenes_<nativeId>`；未安装的绑定记入 `missing`，安装后自动补启用。
 - **网关**：`autoroute.js` + `autoroute-convert/`，默认 `127.0.0.1:17877`，支持 Anthropic Messages、OpenAI Chat、Responses；只监听本机回环，推理接口校验下发给 agent 的随机 key（Authorization Bearer / x-api-key），健康检查与只读模型列表免鉴权。网关配置与历史统计按「电脑 + 运行形态」隔离（`_<nativeId>_<desktop|utools>`），桌面版与 uTools 版可同时运行在不同端口；bind 失败会退避重试约 9s，避开更新后旧 sidecar 释放端口的窗口。映射行顺序就是下发顺序。映射模式默认把响应 `model` 改写为映射名，否则使用统计会记录上游真实名。出站有透传/转换 × 流式/非流式四条路径，修改转换规则必须同步四处、`canonical.js` 头注释和 `docs/architecture.md`。
 - **订阅用量**：`subscriptions.js` 支持浏览器 Cookie 与用户粘贴的 API Key，两类凭证都加密后按机器存 `ccconfig_subscriptions_<nativeId>`；对外只暴露 `hasCredential`（`hasCookie` 仅作兼容标记），不返回原文。OpenCode Go / Command Code 供应商若存在于通用配置，按 `baseUrl` 自动关联，刷新时实时读取通用配置的 Key，用户手填后会接管并脱离关联。新增站点只需扩展 `ADAPTERS`，详情见 `docs/architecture.md`。

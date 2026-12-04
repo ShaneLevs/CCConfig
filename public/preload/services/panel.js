@@ -21,8 +21,9 @@ const MINI_MIN_HEIGHT = 48
 const MINI_MAX_HEIGHT = 240
 const PANEL_MARGIN = 8
 const PANEL_CODE = 'quickPanel'
-const PANEL_CMD = 'CCConfig 面板'
-const PANEL_CMDS = new Set([PANEL_CMD, '快捷面板', 'CCConfig Panel'])
+const PANEL_CMD = 'AgentDeck 面板'
+// 旧名指令继续认：老用户配置的全局快捷键与搜索习惯不必重设
+const PANEL_CMDS = new Set([PANEL_CMD, '快捷面板', 'AgentDeck Panel', 'CCConfig 面板', 'CCConfig Panel'])
 const IPC_REQUEST = 'ccconfig-panel:rpc'
 const IPC_RESULT = 'ccconfig-panel:result'
 const IPC_ACTION = 'ccconfig-panel:action'
@@ -245,7 +246,7 @@ function openPanel(options) {
       pageUrl(),
       {
         show: false,
-        title: 'CCConfig',
+        title: 'AgentDeck',
         width: PANEL_WIDTH,
         height: panelHeight,
         minHeight: PANEL_MIN_HEIGHT,
@@ -360,7 +361,7 @@ async function handleAction(win, payload) {
     if (action === 'show-main') {
       closePanel()
       try { window.utools.showMainWindow() } catch (e) { /* 主窗口可能已隐藏 */ }
-      window.utools.redirect(['CCConfig', '通用配置'])
+      window.utools.redirect(['AgentDeck', '通用配置'])
     } else if (action === 'show-hotkey-setting') {
       window.utools.redirectHotKeySetting(PANEL_CMD)
     } else if (action === 'restart-gateway') {

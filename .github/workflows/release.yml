@@ -17,7 +17,7 @@ concurrency:
 jobs:
   macos-dmg:
     name: macOS dmg
-    # macos-latest 是 arm64 runner，产物名形如 CCConfig_<version>_aarch64.dmg
+    # macos-latest 是 arm64 runner，产物名形如 AgentDeck_<version>_aarch64.dmg
     runs-on: macos-latest
     timeout-minutes: 60
     steps:
@@ -107,7 +107,7 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
-          name: ccconfig-macos-dmg
+          name: agentdeck-macos-dmg
           path: src-tauri/target/release/bundle/dmg/*.dmg
           if-no-files-found: error
 
@@ -197,7 +197,7 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
-          name: ccconfig-windows-exe
+          name: agentdeck-windows-exe
           path: src-tauri/target/release/bundle/nsis/*.exe
           if-no-files-found: error
 

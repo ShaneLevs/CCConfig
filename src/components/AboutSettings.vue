@@ -8,7 +8,7 @@ import { useAppUpdate } from '../composables/useAppUpdate'
 const { t } = useI18n()
 const ASSET_BASE = import.meta.env.BASE_URL
 const version = __APP_VERSION__
-const GITHUB_URL = 'https://github.com/ShaneLevs/CCConfig'
+const GITHUB_URL = 'https://github.com/ShaneLevs/AgentDeck'
 
 const {
   isDesktop,
@@ -36,13 +36,13 @@ const handleUpdateAction = () => {
 
 <template>
   <div class="about">
-    <img class="about-logo" :src="`${ASSET_BASE}logo.png`" alt="CCConfig logo" />
-    <div class="about-name">CCConfig</div>
+    <img class="about-logo" :src="`${ASSET_BASE}logo.png`" alt="AgentDeck logo" />
+    <div class="about-name">AgentDeck</div>
     <div class="about-version">v{{ version }}</div>
     <div class="about-desc">{{ t('settings.about.desc') }}</div>
     <button type="button" class="about-github" @click="openGithub">
       <LogoGithubIcon />
-      <span class="about-github__text">ShaneLevs/CCConfig</span>
+      <span class="about-github__text">ShaneLevs/AgentDeck</span>
     </button>
 
     <div v-if="isDesktop" class="about-update">

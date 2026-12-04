@@ -72,7 +72,8 @@ const LABELS = {
 };
 
 const PANEL_FEATURE_CODE = 'quickPanel'
-const PANEL_FEATURE_CMDS = ['CCConfig 面板', '快捷面板']
+// 末位保留旧名指令，老用户的搜索习惯继续命中
+const PANEL_FEATURE_CMDS = ['AgentDeck 面板', '快捷面板', 'CCConfig 面板']
 
 function getFeatureDefinitions() {
   return {
@@ -303,14 +304,14 @@ function syncQuickPanelFeature() {
     const locale = i18n.getLocale()
     const dict = locale === 'en-US' ? enUSNative : zhCNNative
     const tray = (dict && dict.native && dict.native.tray) || {}
-    const description = tray.quickPanelExplain || '打开 CCConfig 快捷面板，支持配置全局快捷键'
+    const description = tray.quickPanelExplain || '打开 AgentDeck 快捷面板，支持配置全局快捷键'
     window.utools.setFeature({
       code: PANEL_FEATURE_CODE,
       description,
       explain: description,
       icon: 'gen.svg',
       mainHide: true,
-      cmds: locale === 'en-US' ? ['CCConfig Panel', PANEL_FEATURE_CMDS[0]] : PANEL_FEATURE_CMDS,
+      cmds: locale === 'en-US' ? ['AgentDeck Panel', 'CCConfig Panel', ...PANEL_FEATURE_CMDS] : PANEL_FEATURE_CMDS,
     })
   } catch (e) {
     console.error('[commands] 同步快捷面板指令失败:', e)

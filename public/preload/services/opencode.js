@@ -222,7 +222,7 @@ const searchOpencodePlugins = (query = 'opencode-plugin') => {
       return reject(e)
     }
     https.get(target, {
-      headers: { 'user-agent': 'CCConfig/1.0', 'accept': 'application/json' },
+      headers: { 'user-agent': 'AgentDeck/1.0', 'accept': 'application/json' },
       lookup: safeLookup,
       timeout: 10000,
     }, (res) => {

@@ -19,11 +19,11 @@ const arg = (name, fallback) => {
 const dir = path.resolve(arg("--dir", path.join(root, "updater")));
 const baseUrl = arg(
   "--base-url",
-  "https://github.com/ShaneLevs/CCConfig/releases/latest/download",
+  "https://github.com/ShaneLevs/AgentDeck/releases/latest/download",
 ).replace(/\/+$/, "");
 const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
 const version = arg("--version", pkg.version);
-const notes = process.env.RELEASE_NOTES || `CCConfig v${version}`;
+const notes = process.env.RELEASE_NOTES || `AgentDeck v${version}`;
 
 if (!fs.existsSync(dir)) {
   console.error(`[updater-manifest] 找不到目录 ${dir}`);
@@ -33,7 +33,7 @@ if (!fs.existsSync(dir)) {
 const files = fs.readdirSync(dir);
 
 // macOS 的更新包名固定为 <productName>.app.tar.gz，不带架构；从同一次构建上传的
-// dmg 文件名（CCConfig_<version>_<arch>.dmg）反推，避免以后增加 x64 runner 时标错。
+// dmg 文件名（AgentDeck_<version>_<arch>.dmg）反推，避免以后增加 x64 runner 时标错。
 const dmgName = files.find((name) => name.endsWith(".dmg")) || "";
 const macArch = /(x64|x86_64)/i.test(dmgName) ? "x86_64" : "aarch64";
 const platformFor = (file) => {

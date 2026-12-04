@@ -1310,7 +1310,7 @@ const listSessionFiles = () => {
 
 // ==================== 项目发现（Taste 用）====================
 // ~/.commandcode/projects/<slug>/ 的 slug 是官方对 cwd 的**有损**编码
-// （/Users/shane/Documents/GitHub/CCConfig → users-shane-documents-git-hub-cc-config，
+// （/Users/shane/Documents/GitHub/AgentDeck → users-shane-documents-git-hub-agent-deck，
 //  大小写与连字符全部拉平），无法反解。真实路径只存在于会话日志首行的 cwd 字段：
 //   {"type":"session","version":3,"id":"…","timestamp":"…","cwd":"/Users/…"}
 // 所以这里从每个项目目录里读一个会话文件的首行拿 cwd，拿不到就退化为 slug 本身。

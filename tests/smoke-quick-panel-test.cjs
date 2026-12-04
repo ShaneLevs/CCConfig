@@ -136,7 +136,7 @@ async function main() {
   ok(typeof panel.handleEnter === 'function', '导出统一入口处理函数')
   ok(panel.isPanelEntry({ code: 'quickPanel' }) === true, '快捷面板 code 命中入口')
   ok(panel.isPanelEntry({ code: 'commonConfig', payload: '快捷面板' }) === true, '指令文案落到默认功能时仍命中入口')
-  ok(panel.isPanelEntry({ code: 'commonConfig', payload: 'CCConfig' }) === false, '普通通用配置入口不误命中')
+  ok(panel.isPanelEntry({ code: 'commonConfig', payload: 'AgentDeck' }) === false, '普通通用配置入口不误命中')
   panel.handleEnter({ code: panel.PANEL_CODE, type: 'text', payload: '', from: 'hotkey' })
   await new Promise((resolve) => setImmediate(resolve))
   ok(windows.length === 1, '创建 1 个自定义窗口')

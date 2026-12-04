@@ -1,5 +1,5 @@
 {
-  "name": "CCConfig",
+  "name": "AgentDeck",
   "version": "2.0.6",
   "main": "index.html",
   "preload": "preload/services.js",
@@ -12,7 +12,7 @@
       "code": "commonConfig",
       "explain": "通用配置（跨 agent 主数据）",
       "icon": "gen.svg",
-      "cmds": ["CCConfig", "通用配置"]
+      "cmds": ["AgentDeck", "CCConfig", "通用配置"]
     },
     {
       "code": "installCommonSkill",

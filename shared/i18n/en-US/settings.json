@@ -10,7 +10,7 @@
     "client": {
       "autostart": {
         "title": "Launch at login",
-        "desc": "Start CCConfig in the background after you sign in. The window stays hidden in the menu bar / system tray.",
+        "desc": "Start AgentDeck in the background after you sign in. The window stays hidden in the menu bar / system tray.",
         "failed": "Could not read or change the launch-at-login setting. Please try again."
       },
       "hideDock": {

@@ -1,4 +1,4 @@
-// CCConfig 桌面版主进程。
+// AgentDeck 桌面版主进程。
 //
 // 职责：
 //   1. 探测系统 Node（不内置运行时）
@@ -73,6 +73,9 @@ const LEGACY_LOG_DIR: &str = "Library/Logs/CCSwitch";
 /// 改名前的语言文档（本机档前缀 + 旧共享档），仅在迁移尚未跑完时作只读回退
 const LEGACY_LOCALE_DOC_PREFIX: &str = "ccswitch_locale";
 const LEGACY_LOCALE_DOC: &str = "ccswitch_locale";
+/// 上一代产品名。开机自启项以产品名登记（macOS 的 LaunchAgent 文件名 / Windows 的 Run 值名），
+/// 改名后旧项仍指向旧安装路径，启动时清掉，避免登录时把旧版一起拉起来。
+const LEGACY_PRODUCT_NAME: &str = "CCConfig";
 
 struct AppState {
     sidecar: Mutex<Option<Sidecar>>,
@@ -398,7 +401,7 @@ fn build_main_window(
     // 首帧外观跟随系统：显式设 theme，否则 WKWebView 停在 Aqua 外观（prefers-color-scheme 永远 light）。
     let dark = system_is_dark();
     let builder = WebviewWindowBuilder::new(app, MAIN_WINDOW, WebviewUrl::App("index.html".into()))
-        .title("CCConfig")
+        .title("AgentDeck")
         // 默认尺寸 = 左侧 agent 切换栏刚好出现的宽度：前端 src/Switch/index.vue 的
         // updateAgentRail 要求 (innerWidth - 800) / 2 >= 100，即 1000（800 内容 + 两侧各 100）；
         // 再宽就只是两侧留白变大，故 1000 是能“看见侧栏”的最小窗口。高度取宽度的 80%。
@@ -586,7 +589,7 @@ fn build_tray_popup(app: &tauri::AppHandle, port: u16, token: &str) -> tauri::Re
     );
 
     let win = WebviewWindowBuilder::new(app, TRAY_POPUP, WebviewUrl::App("tray.html".into()))
-        .title("CCConfig")
+        .title("AgentDeck")
         .inner_size(POPUP_WIDTH, 420.0)
         .resizable(false)
         .maximizable(false)
@@ -644,7 +647,7 @@ fn build_mini_popup(app: &tauri::AppHandle, port: u16, token: &str) -> tauri::Re
     );
 
     let win = WebviewWindowBuilder::new(app, MINI_POPUP, WebviewUrl::App("tray.html".into()))
-        .title("CCConfig")
+        .title("AgentDeck")
         .inner_size(MINI_WIDTH, MINI_HEIGHT)
         .resizable(false)
         .maximizable(false)
@@ -1027,7 +1030,7 @@ fn toggle_tray_popup(app: &tauri::AppHandle, position: PhysicalPosition<f64>, re
 
 // ==================== 弹窗 → Rust 的命令 ====================
 
-/// 弹窗动作：底部「打开 CCConfig / 退出」，顶部「重启网关」。
+/// 弹窗动作：底部「打开 AgentDeck / 退出」，顶部「重启网关」。
 /// 重启会阻塞几百毫秒（sidecar RPC），放后台线程避免卡住页面；弹窗保持打开，
 /// 页面轮询 getAutoRouteStatus 把状态从「重启中」刷回「运行中」。
 #[tauri::command]
@@ -1234,6 +1237,49 @@ fn mini_popup_expand(app: tauri::AppHandle) {
 fn get_autostart(app: tauri::AppHandle) -> Result<bool, String> {
     use tauri_plugin_autostart::ManagerExt;
     app.autolaunch().is_enabled().map_err(|e| e.to_string())
+}
+
+/// 开机自启项按产品名登记（macOS 的 `LaunchAgents/<产品名>.plist`、Windows 的 `Run` 值名），
+/// 改名后旧项仍指向旧安装路径。这里把旧项迁到当前产品名，保住用户原有的开机自启设置。
+fn migrate_legacy_autostart(app: &tauri::AppHandle) {
+    use tauri_plugin_autostart::ManagerExt;
+
+    #[cfg(target_os = "macos")]
+    {
+        let plist = home_dir()
+            .join("Library/LaunchAgents")
+            .join(format!("{LEGACY_PRODUCT_NAME}.plist"));
+        if !plist.is_file() {
+            return;
+        }
+        let manager = app.autolaunch();
+        if !manager.is_enabled().unwrap_or(false) {
+            let _ = manager.enable();
+        }
+        let _ = std::fs::remove_file(&plist);
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
+        let mut query = std::process::Command::new("reg");
+        query.args(["query", RUN_KEY, "/v", LEGACY_PRODUCT_NAME]);
+        node_runtime::hide_console(&mut query);
+        if !query.output().map(|o| o.status.success()).unwrap_or(false) {
+            return;
+        }
+        let manager = app.autolaunch();
+        if !manager.is_enabled().unwrap_or(false) {
+            let _ = manager.enable();
+        }
+        let mut delete = std::process::Command::new("reg");
+        delete.args(["delete", RUN_KEY, "/v", LEGACY_PRODUCT_NAME, "/f"]);
+        node_runtime::hide_console(&mut delete);
+        let _ = delete.status();
+    }
+
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    let _ = app;
 }
 
 /// 写入 / 移除开机自启项。失败原因原样回传前端展示（权限、路径异常等）。
@@ -1723,6 +1769,8 @@ fn main() {
             // 由登录项拉起时不弹主窗口，只留托盘（网关继续工作）
             let launched_at_login = std::env::args().any(|arg| arg == AUTOSTART_ARG);
             migrate_legacy_data();
+            // 改成 AgentDeck 后，旧产品名登记的开机自启项指向旧路径，迁移到当前名字
+            migrate_legacy_autostart(&handle);
 
             // macOS：按上次的客户端设置隐藏 Dock 图标。放在建窗口之前，
             // 否则启动瞬间会先出现 Dock 图标再消失。
@@ -1831,7 +1879,7 @@ fn main() {
             }
         })
         .build(tauri::generate_context!())
-        .expect("CCConfig 启动失败")
+        .expect("AgentDeck 启动失败")
         .run(|app, event| {
             if let RunEvent::Exit = event {
                 if let Some(state) = app.try_state::<AppState>() {

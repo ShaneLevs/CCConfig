@@ -1,6 +1,6 @@
 // 统计口径（前端唯一实现）：把一天的 models 明细摊成「含缓存输入 / 输出 / 总量」。
 //
-// 背景：CCConfig 的统一口径是
+// 背景：AgentDeck 的统一口径是
 //   day.tokens            = 输入（含缓存） + 输出
 //   day.inputTokens       = tokens - outputTokens（含缓存输入）
 //   day.models[].inputTokens = 该模型的**未缓存**输入（缓存单列在 cacheRead/cacheCreation）

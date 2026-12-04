@@ -10,7 +10,7 @@
     "client": {
       "autostart": {
         "title": "开机自启",
-        "desc": "登录系统后在后台启动 CCConfig，窗口隐藏到菜单栏 / 系统托盘。",
+        "desc": "登录系统后在后台启动 AgentDeck，窗口隐藏到菜单栏 / 系统托盘。",
         "failed": "无法读取或修改开机自启状态，请稍后重试。"
       },
       "hideDock": {

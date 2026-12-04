@@ -26,7 +26,7 @@
     const port = window.__CCCONFIG_PORT__;
     const token = window.__CCCONFIG_TOKEN__ || "";
     if (!port) {
-      throw new Error("CCConfig: sidecar port is not injected (window.__CCCONFIG_PORT__ missing)");
+      throw new Error("AgentDeck: sidecar port is not injected (window.__CCCONFIG_PORT__ missing)");
     }
     const xhr = new XMLHttpRequest();
     xhr.open("POST", `http://127.0.0.1:${port}${path}`, false); // 同步，保持既有调用语义
@@ -35,12 +35,12 @@
     xhr.send(JSON.stringify(body));
 
     if (xhr.status !== 200) {
-      throw new Error(`CCConfig: ${path} HTTP ${xhr.status}`);
+      throw new Error(`AgentDeck: ${path} HTTP ${xhr.status}`);
     }
     try {
       return JSON.parse(xhr.responseText);
     } catch (e) {
-      throw new Error(`CCConfig: ${path} returned invalid JSON: ${xhr.responseText.slice(0, 120)}`);
+      throw new Error(`AgentDeck: ${path} returned invalid JSON: ${xhr.responseText.slice(0, 120)}`);
     }
   }
 
@@ -50,7 +50,7 @@
       return pollAsyncTask(method, payload.taskId);
     }
     if (!payload.ok) {
-      const err = new Error(`CCConfig: ${method} failed: ${payload.error}`);
+      const err = new Error(`AgentDeck: ${method} failed: ${payload.error}`);
       err.svcCode = payload.svcCode || "";
       throw err;
     }
@@ -71,26 +71,26 @@
       if (token) xhr.setRequestHeader("X-CCConfig-Token", token);
       xhr.onload = () => {
         if (xhr.status !== 200) {
-          reject(new Error(`CCConfig: ${method} poll HTTP ${xhr.status}`));
+          reject(new Error(`AgentDeck: ${method} poll HTTP ${xhr.status}`));
           return;
         }
         let payload;
         try {
           payload = JSON.parse(xhr.responseText);
         } catch (e) {
-          reject(new Error(`CCConfig: ${method} poll returned invalid JSON`));
+          reject(new Error(`AgentDeck: ${method} poll returned invalid JSON`));
           return;
         }
         if (payload.status === "done") resolve(payload.value);
         else if (payload.status === "pending") resolve(pollAsyncTask(method, taskId));
         else if (payload.status === "error") {
-          const err = new Error(`CCConfig: ${method} failed: ${payload.error}`);
+          const err = new Error(`AgentDeck: ${method} failed: ${payload.error}`);
           err.svcCode = payload.svcCode || "";
           reject(err);
-        } else reject(new Error(`CCConfig: ${method} task result lost (${payload.status})`));
+        } else reject(new Error(`AgentDeck: ${method} task result lost (${payload.status})`));
       };
-      xhr.onerror = () => reject(new Error(`CCConfig: ${method} poll network error (sidecar unreachable?)`));
-      xhr.ontimeout = () => reject(new Error(`CCConfig: ${method} poll timed out`));
+      xhr.onerror = () => reject(new Error(`AgentDeck: ${method} poll network error (sidecar unreachable?)`));
+      xhr.ontimeout = () => reject(new Error(`AgentDeck: ${method} poll timed out`));
       xhr.send(JSON.stringify({ taskId }));
     });
   }

@@ -297,7 +297,7 @@
       "privacyTitle": "Subscription usage and privacy",
       "privacyIntro": "When subscription usage is enabled, the plugin will:",
       "privacyScope": "Read the local cookie databases of browsers (Chromium-based apps such as Chrome, Edge, Brave, ego lite and Quark, plus Firefox and Safari). On macOS it decrypts the corresponding \"Safe Storage\" key through the system Keychain. Only the host and cookie names declared by the subscription adapter are queried, and only the matching session cookie is decrypted; no other cookies are read. OpenCode Go / Command Code do not use browser cookies; only the API keys you paste are used.",
-      "privacyDestination": "Cookies and API keys are stored locally with AES-256-CBC encryption; the machine-local key file is not included in uTools sync. They are sent only to the official domains of the subscription services (open-design.ai / amr-api.open-design.ai, opencode.ai, api.commandcode.ai). They are never uploaded to CCConfig servers or shared with any model provider.",
+      "privacyDestination": "Cookies and API keys are stored locally with AES-256-CBC encryption; the machine-local key file is not included in uTools sync. They are sent only to the official domains of the subscription services (open-design.ai / amr-api.open-design.ai, opencode.ai, api.commandcode.ai). They are never uploaded to AgentDeck servers or shared with any model provider.",
       "privacyDisable": "You can disable this feature at any time under Settings → General → Subscription usage; once disabled, browser cookies are no longer read and subscription usage is no longer refreshed.",
       "privacyAccept": "Agree and enable",
       "privacyLater": "Not now",
