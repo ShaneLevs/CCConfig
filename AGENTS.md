@@ -82,6 +82,7 @@ npm run bump -- 1.0.2  # 同步 5 处版本号，勿手改单个文件
 - `setFeature/removeFeature/getFeatures` 在桌面版 no-op；`onPluginEnter` 首帧只触发一次，固定 `commonConfig`。
 - 前端错误转发到 `~/.ccconfig/logs/sidecar.log`，排查先看这里。
 - 主窗口透明 + vibrancy，`html/body` 不得注入不透明底色，否则背景特效被盖住。macOS 是 overlay 标题栏；新增顶部固定元素必须吃 `--cc-desktop-titlebar`，顶部交互元素必须验证不会吞掉拖动/点击。
+- 窗口拖动**不要用 fixed 浮层**：`data-tauri-drag-region` 只挂在页面根、内容容器（无值 = 只有直接点在空白处才拖）与 `.header`（`deep`）上，由 Tauri 内置 drag.js 按事件目标判定；固定高度的 drag 条会盖住滚动到顶部的内容并吞掉点击。Windows 保留原生标题栏，`ownsWindowDrag` 为 false 时不挂拖动区。
 - 托盘是自定义 WebView，不是 NSMenu。左键切换、右键打开主窗口；页面根节点保持透明。托盘通过 sidecar RPC 取缓存与刷新数据，Rust 只注入端口、token、语言，展开时刷新语言。失焦 350ms 内识别为收起；动作走 `tray_popup_*` 命令，不新增 `utools.xxx`。
 - sidecar 资源目录中的 `server.js`、`services.js`、`utools-shim.js`、`local-db.js`、`legacy.js`、`package.json` 必须同级；`services/`（含 `usage-worker.js`）、`node_modules/` 与 `shared/i18n/` 也要随 `services.js` 一起复制。
 
