@@ -10,7 +10,8 @@
       "checking": "检测中…",
       "recheck": "重新检测安装状态",
       "formCli": "CLI",
-      "formDesktop": "客户端"
+      "formDesktop": "客户端",
+      "formMissingSuffix": "（未检测到{forms}）"
     }
   }
 }

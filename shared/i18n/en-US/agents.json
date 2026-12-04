@@ -10,7 +10,8 @@
       "checking": "Checking…",
       "recheck": "Recheck installations",
       "formCli": "CLI",
-      "formDesktop": "App"
+      "formDesktop": "App",
+      "formMissingSuffix": " ({forms} not detected)"
     }
   }
 }

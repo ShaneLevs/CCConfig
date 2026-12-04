@@ -7,7 +7,7 @@
 //               供设置页把「CLI vX · 客户端 vY」一起显示（任一形态缺失就只显示存在的那个）
 //
 // 不再用配置目录判断：配置/数据目录在卸载后仍然存在，会把已卸载的 Agent 误判为已安装。
-// 带桌面版的 Agent：Kimi Code / MiniMax Code / Qoder / ZCode / DSH（应用名 DeepSeek Harness）/
+// 带桌面版的 Agent：OpenCode / Kimi Code / MiniMax Code / Qoder / ZCode / DSH（应用名 DeepSeek Harness）/
 // Reasonix（应用名 Reasonix Studio，与 CLI 是两条独立的安装路径，都要探测）。
 //
 // 全部返回 Promise：uTools 里 execFile 异步、不阻塞渲染；桌面版走 sidecar 异步任务通道，
@@ -105,8 +105,9 @@ const windowsAppRoots = () => {
   return roots
 }
 
-const findMacApp = (names) => {
-  for (const root of MAC_APP_ROOTS) {
+// roots 供测试注入临时目录；不传时只用系统应用目录（传入即完全替换，避免真实安装干扰用例）。
+const findMacApp = (names, roots = MAC_APP_ROOTS) => {
+  for (const root of roots) {
     for (const name of names) {
       const app = path.join(root, `${name}.app`)
       // 只认完整 App Bundle：空壳 / 卸载残留目录不算安装
@@ -163,9 +164,9 @@ const windowsAppVersion = (appDir) =>
     )
   })
 
-const desktopApp = async (names) => {
+const desktopApp = async (names, macRoots) => {
   if (process.platform === 'darwin') {
-    const app = findMacApp(names)
+    const app = findMacApp(names, macRoots || MAC_APP_ROOTS)
     if (!app) return null
     return { installed: true, version: await macAppVersion(app) }
   }
@@ -181,7 +182,11 @@ const desktopApp = async (names) => {
 
 const AGENTS = [
   { id: 'claude', cli: ['claude'] },
-  { id: 'opencode', cli: ['opencode'] },
+  // OpenCode 的 CLI（opencode）与桌面版应用（OpenCode.app / OpenCode.exe）是两条独立安装路径，
+  // 但共用同一份配置（~/.config/opencode/opencode.json）。只装桌面版时 CLI 不在 PATH，
+  // 必须单独探测应用包，否则设置页会把已安装的 OpenCode 显示成「未安装」。
+  // Windows 安装目录随 electron-builder 的 productName 变化，几个常见目录名都认。
+  { id: 'opencode', cli: ['opencode'], desktop: ['OpenCode', 'opencode-desktop', 'OpenCode Desktop'] },
   { id: 'pi', cli: ['pi'] },
   { id: 'omp', cli: ['omp'] },
   // Reasonix 的两种形态是独立安装路径：CLI（npm i -g reasonix 等）与
@@ -233,7 +238,8 @@ const probeCli = (cmd, env) =>
 //   forms.cli     = { installed, version }（该 Agent 无 CLI 命令时不出现）
 //   forms.desktop = { installed, version }（无桌面版白名单时不出现）
 //   installed     = 任一形态存在；version 优先取 CLI，其次桌面版（与原口径一致）
-const probeAgent = async (agent, env) => {
+// options.macRoots 仅供测试替换 macOS 应用目录，生产调用不传。
+const probeAgent = async (agent, env, options = {}) => {
   const [cli, desktop] = await Promise.all([
     (async () => {
       for (const cmd of agent.cli || []) {
@@ -242,7 +248,7 @@ const probeAgent = async (agent, env) => {
       }
       return null
     })(),
-    agent.desktop ? desktopApp(agent.desktop) : Promise.resolve(null),
+    agent.desktop ? desktopApp(agent.desktop, options.macRoots) : Promise.resolve(null),
   ])
 
   const forms = {}
