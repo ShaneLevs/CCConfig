@@ -715,6 +715,51 @@ Cookie 来源（public/preload/services/browser-cookies.js）—— 浏览器清
   快照 window 统一支持 percent（已用百分比）；credits 型继续用 usedCredits/limitCredits，
   remainingPercentOf 优先读 percent，托盘与卡片都显示剩余百分比。
 
+  deepseek（余额 + 按量计费）：与配额型是两种卡片形态，快照用 billing 区分（缺省 = 'quota'，
+  老快照不受影响）。适配器 authKind='apiKey'，matchesBaseUrl 命中 api.deepseek.com（含
+  https://api.deepseek.com/anthropic 这类版本/协议段变体），所以本机已有的「deepseek官方」通用供应商
+  会自动关联出一条订阅。适配器契约：credential 允许是 { key, platformToken }，只有声明了
+  platformToken 的适配器才收对象，其余适配器仍按字符串取 key（refreshOne/addSubscription/
+  updateSubscription 都按这条分叉）。
+      GET https://api.deepseek.com/user/balance     余额（公开接口，只认 Bearer API Key）
+          → balance_infos[]：金额是字符串，可能为负（欠费），is_available 可能为 false
+          needs：{ balance: { currency, total, granted, toppedUp, available } }
+      GET https://platform.deepseek.com/api/v0/usage/by_api_key/cost|amount?start&end&tz=28800
+          平台私有接口，只认网页登录态 userToken（不是 API Key）；start/end 是北京时间当日零点的
+          Unix 秒，tz=28800 即 +8。必须带桌面 Chrome UA + origin/referer + x-app-version，
+          否则平台边缘直接回 429 + HTML「Request Blocked」。
+          响应信封：{ code: 0, data: { biz_code: 0, biz_data } }；cost 的金额在新族
+          biz_data.data[].series[].buckets[].cost，也有 biz_data.series[] 直接挂的变体；
+          旧族（month/year 端点）是 biz_data.days[].data[].usage[].amount。解析层同时容忍两种形状，
+          认不出时把原始 JSON 记进 lastErrorDetail（只用于排查，不展示）。
+          amount 的 token 在 buckets[].usage：PROMPT_CACHE_HIT_TOKEN + PROMPT_CACHE_MISS_TOKEN +
+          RESPONSE_TOKEN（REQUEST 是请求次数，不计入）→ today.tokens
+      错误码（与配额型的 ERR_* 并列）：
+          platform_blocked       429 拦截（跟凭证、网络都无关，不要提示重新粘贴）
+          platform_token_missing 40002 Missing Token（没填平台登录态）
+          platform_token_expired 40003 Authorization Failed（登录态过期）
+          40002/40003 记为 snapshot.platformExpired=true，卡片给「重新粘贴」引导；
+          平台失败不影响余额：余额先拿到就先展示，今日/月度回落为 null。
+      快照：billing='balance'、balance、today={date,cost,tokens}、month={year,month,cost,days[]}、
+          platformExpired；platformError 记录非凭证类失败码。peak 不进快照（见下）。
+      peak：{ isPeak, nextChangeAt } 由 publicItem(item, now) 每次读列表时用当前时钟重算，
+          不持久化 —— 否则卡片会拿几十分钟前的结论说「峰价」。规则只在
+          services/deepseek-schedule.js：北京时间周一至周五（不含法定节假日）9:00–12:00、
+          14:00–18:00 峰价，其余谷价。法定节假日表来自中国政府网 / 国务院办公厅的当年放假通知
+          （2026 通知 https://www.gov.cn/zhengce/zhengceku/202511/content_7047091.htm ，
+          2027 通知 https://www.gov.cn/zhengce/zhengceku/202611/content_7085102.htm ，
+          采集日期 2026-12-05），带 coveredThroughYear；当前年份超出覆盖范围时
+          publicItem 带 peakWarningYear，卡片显示警告并 console.warn，不静默按峰价算。
+      翻月：fetchSubscriptionMonth({ id, year, month }) 只拉 cost（月度区只需要金额），
+          走 services.js 与 api-manifest.js 的 subscriptions 分组；没有平台登录态时抛
+          platform_token_missing。用户粘贴的平台登录态字段是 platformToken，与 credential 一样
+          走 crypto.encrypt 落盘，对外只暴露 hasPlatformToken。
+      i18n：卡片文案在 commonApp.subscription.{billing*,peak*,monthly*,platform*}；
+          托盘三行文案在 native.json 的 tray.{subBalance,subToday,subPeak,subOffPeak,subPlatformMissing}
+          （同步进 src-tauri/src/i18n.rs 的 TRAY_KEYS 清单）。
+      托盘：余额型条目返回 billing/balance/today/peak，state 不因「没有 windows」退化成 nodata；
+          小浮窗圆环仍只取 windows.length > 0 的条目，余额型会被跳过（不会白屏）。
+
   通用配置联动（自动条目）：通用供应商的 baseUrl 命中 Command Code（api.commandcode.ai）或
   OpenCode Go（opencode.ai/zen/go）时，适配器的 matchesBaseUrl 认领它，读列表/刷新时自动补一条
   credentialSource='common' 的条目（commonProvider = 通用供应商名），UI 显示「来自通用配置」标签。

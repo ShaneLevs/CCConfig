@@ -192,6 +192,200 @@
   color: var(--td-text-color-placeholder);
 }
 
+/* ===== 余额型卡片（DeepSeek）：余额 / 今日 / 峰谷 + 月度柱状图 ===== */
+.subs-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--td-bg-color-container-hover);
+}
+
+.subs-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.subs-stat-label {
+  font-size: 11px;
+  color: var(--td-text-color-placeholder);
+}
+
+.subs-stat-value {
+  font-size: 16px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--td-text-color-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.subs-stat-value.is-negative {
+  color: var(--td-error-color);
+}
+
+.subs-stat-value.is-peak {
+  color: var(--td-warning-color);
+}
+
+.subs-stat-value.is-offpeak {
+  color: var(--td-success-color);
+}
+
+.subs-stat-value.is-muted {
+  color: var(--td-text-color-placeholder);
+  font-weight: 500;
+}
+
+.subs-stat-foot {
+  font-size: 11px;
+  color: var(--td-text-color-placeholder);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 提示条：节假日表未覆盖 / 平台登录态失效 / 请求被拦截 */
+.subs-warn-block {
+  display: block;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--td-warning-color);
+  background: var(--td-warning-color-1);
+  color: var(--td-warning-color);
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: left;
+  font-family: inherit;
+}
+
+.subs-warn-block.is-clickable {
+  cursor: pointer;
+}
+
+.subs-warn-block.is-clickable:hover {
+  background: var(--td-warning-color-2);
+}
+
+/* 没有平台登录态时的引导 */
+.subs-platform-guide {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px dashed var(--td-component-stroke);
+  align-items: flex-start;
+}
+
+.subs-platform-guide-title {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--td-text-color-secondary);
+}
+
+.subs-platform-guide-hint {
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--td-text-color-placeholder);
+}
+
+/* 月度柱状图：整月等距的细柱，今天那根高亮 */
+.subs-month {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.subs-month.is-loading {
+  opacity: 0.7;
+}
+
+.subs-month-head,
+.subs-month-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--td-text-color-placeholder);
+}
+
+.subs-month-title {
+  font-weight: 500;
+  color: var(--td-text-color-secondary);
+}
+
+.subs-month-nav {
+  display: flex;
+  gap: 2px;
+}
+
+.subs-month-nav .t-button {
+  min-width: 20px;
+  padding: 0 4px;
+  font-size: 14px;
+  line-height: 1;
+}
+
+.subs-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 44px;
+  padding: 0 1px;
+}
+
+.subs-bar-col {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+}
+
+.subs-bar-fill {
+  width: 100%;
+  min-height: 0;
+  border-radius: 2px 2px 0 0;
+  background: var(--td-brand-color);
+  opacity: 0.55;
+  transition: height 0.2s ease;
+}
+
+.subs-bar-col.is-today .subs-bar-fill {
+  background: var(--td-warning-color);
+  opacity: 1;
+}
+
+.subs-month-sum {
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--td-text-color-primary);
+}
+
+.subs-month-empty {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--td-text-color-placeholder);
+}
+
+.subs-month-empty.is-error {
+  color: var(--td-error-color);
+}
+
+.subs-platform-box {
+  margin-top: 8px;
+}
+
 .subs-error {
   font-size: 12px;
   color: var(--td-error-color);

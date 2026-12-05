@@ -28,6 +28,7 @@ const { findCookies, inspectDir } = require('./browser-cookies')
 const { t } = require('./i18n')
 const { assertSafeUrl, safeLookup } = require('./net-guard')
 const { readCommonProviders } = require('./common')
+const deepseekSchedule = require('./deepseek-schedule')
 
 const DOC_PREFIX = 'ccconfig_subscriptions_'
 
@@ -59,6 +60,13 @@ const ERR_NO_KEY = 'no_key'
 const ERR_NO_PLAN = 'no_plan'
 // API Key 型订阅只能由用户重新粘贴，不能像 Cookie 那样回浏览器读取
 const ERR_MANUAL_ONLY = 'manual_only'
+// DeepSeek 平台私有接口（platform.deepseek.com）的三种情况，必须分开处理：
+//   429 + HTML「Request Blocked」—— 不带浏览器 UA 被边缘拦截，跟凭证、网络都无关
+//   40002 Missing Token         —— 没有平台登录态，引导用户去粘贴
+//   40003 Authorization Failed  —— 登录态过期，引导用户重新粘贴
+const ERR_PLATFORM_BLOCKED = 'platform_blocked'
+const ERR_PLATFORM_TOKEN_MISSING = 'platform_token_missing'
+const ERR_PLATFORM_TOKEN_EXPIRED = 'platform_token_expired'
 
 const makeError = (code, message, extra) => Object.assign(new Error(message), { code, ...extra })
 
@@ -130,6 +138,13 @@ const requestJson = (url, headers) =>
               }),
             )
           }
+          // 429 常常不是 JSON（平台边缘会直接回 HTML「Request Blocked」），
+          // 单独标出来，别让上层把它当成凭证失效或普通 HTTP 错误
+          if (res.statusCode === 429) {
+            return reject(
+              makeError(ERR_HTTP, 'HTTP 429', { status: 429, blocked: true, body: raw.slice(0, 2000) }),
+            )
+          }
           if (res.statusCode < 200 || res.statusCode >= 300) {
             return reject(makeError(ERR_HTTP, `HTTP ${res.statusCode}`, { status: res.statusCode }))
           }
@@ -168,6 +183,269 @@ const num = (v) => {
 
 // API Key 型订阅与手填 Cookie 同一套：用户粘贴一次，加密存本机，刷新时复用
 const isNonEmptyString = (v) => typeof v === 'string' && v.trim() !== ''
+
+// ==================== DeepSeek：余额 + 平台用量 ====================
+// 余额走公开接口（只认 API Key）；今日 / 月度消耗走 platform.deepseek.com 的私有接口，
+// 用的是网页登录态里的 userToken（与 API Key 是两套凭证，所以每行订阅可以各存一份）。
+const DEEPSEEK_BALANCE_URL = 'https://api.deepseek.com/user/balance'
+const DEEPSEEK_PLATFORM_ORIGIN = 'https://platform.deepseek.com'
+const DEEPSEEK_COST_PATH = '/api/v0/usage/by_api_key/cost'
+const DEEPSEEK_AMOUNT_PATH = '/api/v0/usage/by_api_key/amount'
+// 平台边缘会拦掉非浏览器 UA（直接回 429 HTML）：这是请求被拦截，不是凭证问题
+const DEEPSEEK_UA =
+  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+const DEEPSEEK_TZ_SECONDS = 8 * 3600
+const TOKEN_USAGE_KEYS = ['PROMPT_CACHE_HIT_TOKEN', 'PROMPT_CACHE_MISS_TOKEN', 'RESPONSE_TOKEN']
+
+// 余额接口的金额是字符串，余额可能是负数（欠费），is_available 可能为 false
+const parseDeepseekBalance = (body) => {
+  const infos = body && body.balance_infos
+  if (!Array.isArray(infos) || !infos.length) {
+    throw makeError(ERR_EMPTY, 'unexpected balance response', {
+      detail: JSON.stringify(body || null).slice(0, 4000),
+    })
+  }
+  const info = infos.find((i) => i && i.currency === 'CNY') || infos[0]
+  const total = num(info.total_balance)
+  if (total === null) {
+    throw makeError(ERR_EMPTY, 'balance missing total_balance', {
+      detail: JSON.stringify(body || null).slice(0, 4000),
+    })
+  }
+  return {
+    currency: isNonEmptyString(info.currency) ? info.currency : 'CNY',
+    total,
+    granted: num(info.granted_balance),
+    toppedUp: num(info.topped_up_balance),
+    available: body.is_available === true,
+  }
+}
+
+// 平台返回的 time 可能是日期字符串、ISO 时间或 Unix 秒/毫秒；认不出时返回 null
+const deepseekDayKeyOfTime = (value) => {
+  if (typeof value === 'string') {
+    const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value.trim())
+    if (match) return `${match[1]}-${match[2]}-${match[3]}`
+    const parsed = Date.parse(value)
+    if (Number.isFinite(parsed)) return deepseekSchedule.dayKeyAt(parsed)
+  }
+  const n = num(value)
+  // 小于 1e9 基本是「当天第几小时」这类相对值，无法还原日期
+  if (n === null || n < 1e9) return null
+  return deepseekSchedule.dayKeyAt(n > 1e12 ? n : n * 1000)
+}
+
+const walkJson = (node, visit) => {
+  if (Array.isArray(node)) {
+    for (const entry of node) walkJson(entry, visit)
+    return
+  }
+  if (node && typeof node === 'object') {
+    visit(node)
+    for (const value of Object.values(node)) walkJson(value, visit)
+  }
+}
+
+// cost 响应有两种族：
+//   新族（start/end）：biz_data.data[] 按币种分组 → series[].buckets[].cost
+//                     也有 biz_data.series[] 直接挂在 biz_data 下的变体
+//   旧族（month/year）：biz_data.days[].data[].usage[]，金额一般是字符串
+// 统一收成「某天花了多少」；某天没有日期字段时落到 fallbackDay。
+// 信封认得但没有金额（当天没花钱）返回 0；形状完全不认识才抛 empty，并带原始 JSON 供排查。
+const collectCosts = (node, dayKey, add, inUsage) => {
+  if (Array.isArray(node)) {
+    for (const entry of node) collectCosts(entry, dayKey, add, inUsage)
+    return
+  }
+  if (!node || typeof node !== 'object') return
+  const ownDay = deepseekDayKeyOfTime(node.time ?? node.date ?? node.day ?? node.timestamp) || dayKey
+  // 新族是 { time, cost }；旧族的 usage[] 条目金额字段叫 amount，都用字符串返回
+  const amount = Object.prototype.hasOwnProperty.call(node, 'cost')
+    ? num(node.cost)
+    : inUsage && Object.prototype.hasOwnProperty.call(node, 'amount')
+      ? num(node.amount)
+      : null
+  if (amount !== null) add(amount, ownDay)
+  for (const [key, value] of Object.entries(node)) {
+    if (value && typeof value === 'object') collectCosts(value, ownDay, add, key === 'usage')
+  }
+}
+
+const parseDeepseekCost = (bizData, fallbackDay) => {
+  const known =
+    bizData &&
+    typeof bizData === 'object' &&
+    (Array.isArray(bizData.series) || Array.isArray(bizData.days) || Array.isArray(bizData.data))
+  if (!known) {
+    throw makeError(ERR_EMPTY, 'unexpected cost response', {
+      detail: JSON.stringify(bizData || null).slice(0, 4000),
+    })
+  }
+  const days = new Map()
+  let total = 0
+  const add = (value, dayKey) => {
+    total += value
+    const key = dayKey || fallbackDay || null
+    if (key) days.set(key, (days.get(key) || 0) + value)
+  }
+  collectCosts(bizData, null, add)
+  return {
+    total: Number(total.toFixed(6)),
+    days: Array.from(days.entries())
+      .map(([date, cost]) => ({ date, cost: Number(cost.toFixed(6)) }))
+      .sort((a, b) => a.date.localeCompare(b.date)),
+  }
+}
+
+// amount 响应：buckets[].usage 里有四个计数字段；只累加 token，REQUEST 是请求次数
+const parseDeepseekTokens = (bizData) => {
+  let tokens = 0
+  let sawUsage = false
+  walkJson(bizData, (node) => {
+    for (const key of TOKEN_USAGE_KEYS) {
+      if (!Object.prototype.hasOwnProperty.call(node, key)) continue
+      const value = num(node[key])
+      if (value === null) continue
+      tokens += value
+      sawUsage = true
+    }
+  })
+  return sawUsage ? tokens : null
+}
+
+// 北京时间某天的起止（毫秒）：平台接口的 start/end 是「北京时间当日零点」的 Unix 秒
+const beijingDayRange = (ms) => {
+  const start = deepseekSchedule.startOfBeijingDay(ms)
+  return { start, end: start + 24 * 3600 * 1000 - 1000 }
+}
+
+const beijingMonthRange = (year, month, now) => {
+  const start = Date.UTC(year, month - 1, 1) - DEEPSEEK_TZ_SECONDS * 1000
+  const nextMonth = month === 12 ? Date.UTC(year + 1, 0, 1) : Date.UTC(year, month, 1)
+  const end = nextMonth - DEEPSEEK_TZ_SECONDS * 1000 - 1000
+  return { start, end: Math.min(end, now) }
+}
+
+const platformGet = async (pathname, token, range) => {
+  const url = new URL(pathname, DEEPSEEK_PLATFORM_ORIGIN)
+  url.searchParams.set('start', String(Math.floor(range.start / 1000)))
+  url.searchParams.set('end', String(Math.floor(range.end / 1000)))
+  url.searchParams.set('tz', String(DEEPSEEK_TZ_SECONDS))
+  let body
+  try {
+    body = await requestJson(url.toString(), {
+      'user-agent': DEEPSEEK_UA,
+      authorization: `Bearer ${token}`,
+      'x-app-version': '1.0.0',
+      origin: DEEPSEEK_PLATFORM_ORIGIN,
+      referer: `${DEEPSEEK_PLATFORM_ORIGIN}/usage`,
+    })
+  } catch (e) {
+    // 429 + HTML「Request Blocked」：平台边缘拦截，不能报成凭证失效
+    if (e.code === ERR_HTTP && e.blocked) {
+      throw makeError(ERR_PLATFORM_BLOCKED, 'platform request blocked', { status: 429, detail: e.body })
+    }
+    throw e
+  }
+  const code = num(body && body.code)
+  if (code === 40002) throw makeError(ERR_PLATFORM_TOKEN_MISSING, 'missing platform token')
+  if (code === 40003) throw makeError(ERR_PLATFORM_TOKEN_EXPIRED, 'platform token expired')
+  if (code !== 0) {
+    throw makeError(ERR_EMPTY, `platform code ${code}`, {
+      detail: JSON.stringify(body || null).slice(0, 4000),
+    })
+  }
+  const data = (body && body.data) || {}
+  const bizCode = num(data.biz_code)
+  if (bizCode !== null && bizCode !== 0) {
+    throw makeError(ERR_EMPTY, `platform biz_code ${bizCode}`, {
+      detail: JSON.stringify(body || null).slice(0, 4000),
+    })
+  }
+  return data.biz_data || {}
+}
+
+const deepseekFetchMonth = async (platformToken, year, month, now = Date.now()) => {
+  const range = beijingMonthRange(year, month, now)
+  if (range.end <= range.start) {
+    return { year, month, cost: 0, days: [] }
+  }
+  const bizData = await platformGet(DEEPSEEK_COST_PATH, platformToken, range)
+  // 响应里没有日期时无法按天归档，只保留合计（旧族形状）
+  const parsed = parseDeepseekCost(bizData, null)
+  return { year, month, cost: parsed.total, days: parsed.days }
+}
+
+const deepseekFetchToday = async (platformToken, now = Date.now()) => {
+  const dayKey = deepseekSchedule.dayKeyAt(now)
+  const range = beijingDayRange(now)
+  const [costBody, amountBody] = await Promise.all([
+    platformGet(DEEPSEEK_COST_PATH, platformToken, range),
+    platformGet(DEEPSEEK_AMOUNT_PATH, platformToken, range),
+  ])
+  const cost = parseDeepseekCost(costBody, dayKey)
+  return { date: dayKey, cost: cost.total, tokens: parseDeepseekTokens(amountBody) }
+}
+
+const deepseek = {
+  id: 'deepseek',
+  label: 'DeepSeek',
+  authKind: AUTH_API_KEY,
+  loginUrl: 'https://platform.deepseek.com/usage',
+  // 通用配置里把 DeepSeek 当供应商时填的是 api.deepseek.com（含 /anthropic 变体）
+  matchesBaseUrl: (baseUrl) => {
+    const url = parseUrl(baseUrl)
+    return !!url && url.hostname === 'api.deepseek.com'
+  },
+  // 平台登录态可选：没有它只显示余额与峰谷，不报错
+  platformToken: true,
+
+  async fetchUsage(credential) {
+    const key = typeof credential === 'string' ? credential : credential && credential.key
+    const platformToken = credential && typeof credential === 'object' ? credential.platformToken : ''
+    if (!isNonEmptyString(key)) throw makeError(ERR_NO_KEY, 'api key required')
+    const balance = parseDeepseekBalance(
+      await requestJson(DEEPSEEK_BALANCE_URL, { Authorization: `Bearer ${key.trim()}` }),
+    )
+    const snapshot = {
+      account: {},
+      plan: '',
+      status: '',
+      billing: 'balance',
+      balance,
+      today: null,
+      month: null,
+      platformExpired: false,
+      windows: [],
+    }
+    if (!isNonEmptyString(platformToken)) return snapshot
+
+    const now = Date.now()
+    const monthStart = deepseekSchedule.beijingMonthOf(now)
+    try {
+      const month = await deepseekFetchMonth(platformToken, monthStart.year, monthStart.month, now)
+      const today = await deepseekFetchToday(platformToken, now)
+      snapshot.month = month
+      snapshot.today = today
+    } catch (e) {
+      // 平台侧失败不影响余额：登录态过期单独标记，其余原因记下错误码让 UI 给一句提示
+      if (e.code === ERR_PLATFORM_TOKEN_MISSING || e.code === ERR_PLATFORM_TOKEN_EXPIRED) {
+        snapshot.platformExpired = true
+      } else {
+        snapshot.platformError = e.code || ERR_HTTP
+        console.warn('[subscriptions] DeepSeek 平台用量获取失败:', e.code || e.message)
+      }
+    }
+    return snapshot
+  },
+
+  async fetchMonth({ platformToken, year, month }) {
+    if (!isNonEmptyString(platformToken)) {
+      throw makeError(ERR_PLATFORM_TOKEN_MISSING, 'platform token required')
+    }
+    return deepseekFetchMonth(platformToken, year, month)
+  },
+}
 
 // ==================== 适配器 ====================
 
@@ -426,6 +704,7 @@ const ADAPTERS = {
   [openDesign.id]: openDesign,
   [opencodeGo.id]: opencodeGo,
   [commandCode.id]: commandCode,
+  [deepseek.id]: deepseek,
 }
 
 const getAdapter = (provider) => ADAPTERS[provider] || null
@@ -435,16 +714,19 @@ const PROVIDER_LABELS = {
   'open-design': 'Open Design',
   'opencode-go': 'OpenCode Go',
   'command-code': 'Command Code',
+  deepseek: 'DeepSeek',
 }
 const providerLabelOf = (provider) => PROVIDER_LABELS[provider] || provider || ''
 
 // 供 UI 用：可用站点清单（不含 Cookie 域名等实现细节）
+// 适配器带 platformToken 时，编辑弹窗多一个可选的「平台登录态」输入框
 const getProviders = () =>
   Object.values(ADAPTERS).map((a) => ({
     id: a.id,
     label: providerLabelOf(a.id),
     loginUrl: a.loginUrl,
     authKind: a.authKind || AUTH_COOKIE,
+    optionalPlatformToken: !!a.platformToken,
   }))
 
 // ==================== 存储 ====================
@@ -481,11 +763,13 @@ const writeDocState = ({ items, dismissed }) => {
 const writeDoc = (items) => writeDocState({ items, dismissed: readDocState().dismissed })
 
 // 对外结构：去掉 Cookie / API Key 原文（只留「有没有存」的标记），并补上站点元信息
-const publicItem = (item) => {
+// peak 在这里按当前时钟重算：峰谷结论不进持久化快照，否则卡片会拿几十分钟前的结论说「峰价」
+const publicItem = (item, now = Date.now()) => {
   const adapter = getAdapter(item.provider)
   const authKind = adapter?.authKind || AUTH_COOKIE
   const auto = isAutoItem(item)
   const stored = item.credential || item.cookie
+  const snapshot = item.snapshot || null
   return {
     id: item.id,
     provider: item.provider,
@@ -496,19 +780,41 @@ const publicItem = (item) => {
     // 兼容旧字段：hasCookie 在 API Key 条目上表示「已保存凭证」
     hasCookie: !!stored || auto,
     hasCredential: !!stored || auto,
+    // 平台登录态（DeepSeek 的 userToken）只说「有没有存」，原文不出 preload
+    hasPlatformToken: !!item.platformToken,
     credentialSource: item.credentialSource || (item.cookie ? 'browser' : ''),
     cookieSource: item.cookieSource || '',
     // 由通用配置自动关联的条目：记录来源供应商名，UI 据此提示「去通用配置改 Key」
     commonProvider: item.commonProvider || '',
     // 用户手选的浏览器数据目录（不是敏感信息，回给 UI 才能显示/移除）
     cookieDirs: normalizeDirs(item.cookieDirs),
-    snapshot: item.snapshot || null,
+    snapshot: withLivePeak(snapshot, now),
     lastError: item.lastError || '',
     lastErrorAt: item.lastErrorAt || 0,
     // 渲染层据此显示「登录态/凭证已失效」标签并高亮更新按钮
     cookieExpired: !!item.cookieExpired,
     credentialExpired: !!item.cookieExpired,
     updatedAt: item.updatedAt || 0,
+  }
+}
+
+// 余额型快照：每次读列表补上当前峰谷（不写回库）。峰谷表未覆盖当前年份时带 warning，
+// 让卡片明确提示「节假日白天会被当作峰价」，不静默按峰价算。
+let warnedScheduleYear = null
+const withLivePeak = (snapshot, now) => {
+  if (!snapshot || snapshot.billing !== 'balance') return snapshot
+  const warningYear = deepseekSchedule.uncoveredYearAt(now)
+  if (warningYear && warnedScheduleYear !== warningYear) {
+    warnedScheduleYear = warningYear
+    console.warn(
+      `[subscriptions] DeepSeek 法定节假日表只覆盖到 ${deepseekSchedule.COVERED_THROUGH_YEAR} 年，` +
+        `${warningYear} 年的节假日会按工作日峰价计算`,
+    )
+  }
+  return {
+    ...snapshot,
+    peak: deepseekSchedule.peakStateAt(now),
+    peakWarningYear: warningYear,
   }
 }
 
@@ -594,7 +900,37 @@ const syncCommonLinks = () => {
   return next
 }
 
-const getSubscriptions = () => syncCommonLinks().map(publicItem)
+const getSubscriptions = () => {
+  // 同一次读列表共用一个时钟：余额型条目的 peak 全按这一瞬间算
+  const now = Date.now()
+  return syncCommonLinks().map((item) => publicItem(item, now))
+}
+
+/**
+ * 翻月按需拉取某个月的每日金额（只拉 cost：页面上的月度区只需要金额）。
+ * 返回 { year, month, cost, days: [{ date, cost }] }；没有平台登录态时抛
+ * platform_token_missing，让 UI 给出「填写平台登录态」的引导而不是一个空图。
+ */
+const fetchSubscriptionMonth = async ({ id, year, month } = {}) => {
+  requireSubscriptionConsent()
+  const y = Number(year)
+  const m = Number(month)
+  if (!Number.isInteger(y) || y < 2000 || y > 2100 || !Number.isInteger(m) || m < 1 || m > 12) {
+    throw makeError(ERR_EMPTY, 'invalid year/month')
+  }
+  const item = readDoc().find((i) => i.id === id)
+  if (!item) throw makeError(ERR_EMPTY, 'not found')
+  const adapter = getAdapter(item.provider)
+  if (!adapter || !adapter.fetchMonth) throw makeError(ERR_EMPTY, 'unsupported provider')
+  const platformToken = platformTokenOf(item)
+  if (!platformToken) throw makeError(ERR_PLATFORM_TOKEN_MISSING, 'platform token required')
+  try {
+    return { ...(await adapter.fetchMonth({ platformToken, year: y, month: m })), fetchedAt: Date.now() }
+  } catch (e) {
+    if (e.code === ERR_HTTP && e.blocked) throw makeError(ERR_PLATFORM_BLOCKED, e.message, { status: 429 })
+    throw e
+  }
+}
 
 const newId = () => `sub_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`
 
@@ -646,6 +982,13 @@ const decryptSecret = (encrypted, label) => {
 // 兼容旧数据的 cookie 字段；新条目统一写 credential
 const secretOf = (item) => decryptSecret(item.credential || item.cookie, item.credential ? ' API Key ' : ' Cookie ')
 
+// DeepSeek 的第二条密钥（platform.deepseek.com 的 userToken）：与 API Key 分开存、分开解密
+const platformTokenOf = (item) => decryptSecret(item.platformToken, ' DeepSeek 平台登录态 ')
+
+// 刷新前把两条密钥拼成适配器契约里的 credential：带 platformToken 的适配器收对象，其余仍是字符串
+const credentialFor = (item, adapter, key) =>
+  adapter && adapter.platformToken ? { key, platformToken: platformTokenOf(item) } : key
+
 const cookieHeaderOf = (item) => secretOf(item)
 
 /**
@@ -677,8 +1020,10 @@ const refreshOne = async (item) => {
   let credential
   if (adapter.authKind === AUTH_API_KEY) {
     // 自动条目每次刷新都回通用配置取 Key：用户在通用里换了 Key 立即生效
-    credential = isAutoItem(item) ? commonProviderKeyOf(item.commonProvider) : secretOf(item)
-    if (!credential) throw makeError(ERR_NO_KEY, 'api key required')
+    const key = isAutoItem(item) ? commonProviderKeyOf(item.commonProvider) : secretOf(item)
+    if (!key) throw makeError(ERR_NO_KEY, 'api key required')
+    // 适配器契约：带第二条密钥的站点收 { key, platformToken }；其余适配器仍按字符串取 key
+    credential = credentialFor(item, adapter, key)
   } else {
     credential = cookieHeaderOf(item)
     if (!credential) throw makeError(ERR_UNAUTHORIZED, 'no cookie')
@@ -849,7 +1194,15 @@ const openLogin = (provider) => {
  * Cookie 型：cookie 可以不传 → 自动从本机浏览器读；读不到就报 not_found。
  * API Key 型：必须传 apiKey（与手填 Cookie 一样，由用户粘贴一次后加密保存）。
  */
-const addSubscription = async ({ provider, label, cookie, cookieSource, cookieDirs, apiKey } = {}) => {
+const addSubscription = async ({
+  provider,
+  label,
+  cookie,
+  cookieSource,
+  cookieDirs,
+  apiKey,
+  platformToken,
+} = {}) => {
   requireSubscriptionConsent()
   const adapter = getAdapter(provider)
   if (!adapter) throw makeError(ERR_EMPTY, 'unknown_provider')
@@ -863,8 +1216,10 @@ const addSubscription = async ({ provider, label, cookie, cookieSource, cookieDi
   if (adapter.authKind === AUTH_API_KEY) {
     const key = String(apiKey || '').trim()
     if (!key) throw makeError(ERR_NO_KEY, 'api key required')
+    const platformSecret = adapter.platformToken ? String(platformToken || '').trim() : ''
     // 先查一次：Key 无效就不该存进去，避免列表里多一条永远失败的记录
-    const snapshot = await adapter.fetchUsage(key)
+    const credential = adapter.platformToken ? { key, platformToken: platformSecret } : key
+    const snapshot = await adapter.fetchUsage(credential)
     const item = {
       id: newId(),
       provider,
@@ -877,6 +1232,7 @@ const addSubscription = async ({ provider, label, cookie, cookieSource, cookieDi
       cookieExpired: false,
       updatedAt: Date.now(),
     }
+    if (platformSecret) item.platformToken = crypto.encrypt(platformSecret)
     items.push(item)
     writeDoc(items)
     return publicItem(item)
@@ -923,7 +1279,7 @@ const addSubscription = async ({ provider, label, cookie, cookieSource, cookieDi
   return publicItem(item)
 }
 
-const updateSubscription = async ({ id, label, cookie, cookieSource, cookieDirs, apiKey } = {}) => {
+const updateSubscription = async ({ id, label, cookie, cookieSource, cookieDirs, apiKey, platformToken } = {}) => {
   const items = readDoc()
   const index = items.findIndex((i) => i.id === id)
   if (index < 0) throw new Error('not found')
@@ -932,15 +1288,28 @@ const updateSubscription = async ({ id, label, cookie, cookieSource, cookieDirs,
   if (cookieDirs !== undefined) item.cookieDirs = normalizeDirs(cookieDirs)
 
   if (item.provider && getAdapter(item.provider)?.authKind === AUTH_API_KEY) {
-    if (typeof apiKey === 'string' && apiKey.trim()) {
+    const adapter = getAdapter(item.provider)
+    // 两条密钥分别可改：留空 = 沿用已存值（与「编辑时留空表示沿用」的交互一致）
+    const nextKey = typeof apiKey === 'string' && apiKey.trim() ? apiKey.trim() : ''
+    const nextPlatform =
+      adapter.platformToken && typeof platformToken === 'string' && platformToken.trim()
+        ? platformToken.trim()
+        : ''
+    if (nextKey || nextPlatform) {
       requireSubscriptionConsent()
-      const adapter = getAdapter(item.provider)
-      const key = apiKey.trim()
-      item.credential = crypto.encrypt(key)
-      item.credentialSource = 'manual'
-      // 用户自己粘了 Key → 这条不再跟随通用配置，避免通用里一改就把它覆盖掉
-      item.commonProvider = ''
-      item.snapshot = { ...(await adapter.fetchUsage(key)), fetchedAt: Date.now() }
+      if (nextKey) {
+        item.credential = crypto.encrypt(nextKey)
+        item.credentialSource = 'manual'
+        // 用户自己粘了 Key → 这条不再跟随通用配置，避免通用里一改就把它覆盖掉
+        item.commonProvider = ''
+      }
+      if (nextPlatform) item.platformToken = crypto.encrypt(nextPlatform)
+      const key = nextKey || secretOf(item)
+      if (!key) throw makeError(ERR_NO_KEY, 'api key required')
+      const credential = adapter.platformToken
+        ? { key, platformToken: nextPlatform || platformTokenOf(item) }
+        : key
+      item.snapshot = { ...(await adapter.fetchUsage(credential)), fetchedAt: Date.now() }
       item.lastError = ''
       item.lastErrorAt = 0
       item.cookieExpired = false
@@ -1052,10 +1421,26 @@ const formatReset = (iso) => {
  *   state   'ok' | 'expired' | 'nodata'
  *   windows [{ key, label, percent }] —— percent 是**剩余**百分比，进度条按它画
  *   message 过期 / 无数据时给用户看的提示（已本地化）
- * 不再显示金额与重置时间 —— 托盘里只要「还剩多少」。
+ * 余额型条目（billing='balance'）没有窗口，返回原始金额给面板自己排版：
+ *   balance { currency, amount } / today { currency, amount } | null / peak { isPeak, nextChangeAt }
+ * 文案在面板侧（native.json 的 tray 子树），这里只给数字，避免同一个数字两处各写一套格式。
+ * 不再显示金额与重置时间 —— 配额型托盘里只要「还剩多少」。
  */
+const trayBalanceOf = (item, snap, now) => {
+  const total = num(snap?.balance?.total)
+  const currency = snap?.balance?.currency || 'CNY'
+  const hasPlatform = !!item.platformToken && !snap?.platformExpired
+  const todayCost = hasPlatform && snap?.today ? num(snap.today.cost) : null
+  return {
+    balance: total === null ? null : { currency, amount: total },
+    today: todayCost === null ? null : { currency, amount: todayCost },
+    peak: deepseekSchedule.peakStateAt(now),
+  }
+}
+
 const getSubscriptionsTray = () => {
   const items = syncCommonLinks()
+  const now = Date.now()
   return items.map((item) => {
     const snap = item.snapshot || null
     const providerLabel = providerLabelOf(item.provider)
@@ -1080,6 +1465,22 @@ const getSubscriptionsTray = () => {
         state: 'nodata',
         windows: [],
         message: t('service.subscription.trayNoData'),
+      }
+    }
+    // 余额型：有余额就是 ok，不因为「没有 windows」退化成 nodata
+    if (snap.billing === 'balance') {
+      const lines = trayBalanceOf(item, snap, now)
+      return {
+        id: item.id,
+        title,
+        email,
+        billing: 'balance',
+        state: snap.balance ? 'ok' : 'nodata',
+        balance: lines.balance,
+        today: lines.today,
+        peak: lines.peak,
+        windows: [],
+        message: snap.balance ? '' : t('service.subscription.trayNoData'),
       }
     }
     const windows = Array.isArray(snap.windows)
@@ -1117,6 +1518,7 @@ module.exports = {
   pickCookieDir,
   openLogin,
   getSubscriptionsTray,
+  fetchSubscriptionMonth,
   AUTO_REFRESH_MS,
   // 冒烟测试用
   _internal: {
@@ -1130,13 +1532,22 @@ module.exports = {
     linkedCommonProviders,
     adapterForCommonProvider,
     cookieHeaderOf,
+    platformTokenOf,
     remainingPercentOf,
     normalizeCookieInput,
     parseOpencodeGoUsage,
     parseCommandCodeQuota,
+    parseDeepseekBalance,
+    parseDeepseekCost,
+    parseDeepseekTokens,
+    publicItem,
+    withLivePeak,
     AUTH_COOKIE,
     AUTH_API_KEY,
     SOURCE_MANUAL,
     SOURCE_COMMON,
+    ERR_PLATFORM_BLOCKED,
+    ERR_PLATFORM_TOKEN_MISSING,
+    ERR_PLATFORM_TOKEN_EXPIRED,
   },
 }
