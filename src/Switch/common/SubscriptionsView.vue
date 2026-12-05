@@ -939,9 +939,14 @@ onUnmounted(() => {
             {{ t('commonApp.subscription.peakScheduleWarning', { year: item.snapshot.peakWarningYear }) }}
           </div>
 
-          <div v-else-if="item.snapshot.platformExpired" class="subs-warn-block is-clickable" @click="openPlatformEdit(item)">
+          <button
+            v-if="item.snapshot.platformExpired"
+            type="button"
+            class="subs-warn-block is-clickable"
+            @click="openPlatformEdit(item)"
+          >
             {{ t('commonApp.subscription.platformExpiredWarn') }}
-          </div>
+          </button>
           <div v-else-if="item.snapshot.platformError === 'platform_blocked'" class="subs-warn-block">
             {{ t('commonApp.subscription.platformBlockedWarn') }}
           </div>

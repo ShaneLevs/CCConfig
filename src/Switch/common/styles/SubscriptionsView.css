@@ -382,10 +382,6 @@
   color: var(--td-error-color);
 }
 
-.subs-platform-box {
-  margin-top: 8px;
-}
-
 .subs-error {
   font-size: 12px;
   color: var(--td-error-color);
