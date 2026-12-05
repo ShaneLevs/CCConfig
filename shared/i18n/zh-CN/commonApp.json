@@ -394,7 +394,8 @@
         "platform_token_missing": "还没有填写平台登录态，请粘贴 userToken",
         "platform_token_expired": "平台登录态已失效，请重新粘贴 userToken",
         "invalid_platform_token": "平台登录态格式不对：粘贴 userToken 的值即可（形如 {'{\"value\":\"…\"}'} 也可以）",
-        "timeout": "读取登录态超时，请稍后重试"
+        "timeout": "读取登录态超时，请稍后重试",
+        "scan_failed": "读取登录态的后台进程异常，请稍后重试"
       },
       "scanFailedHint": "这次没有读完本机浏览器（超时或后台进程异常），点「重新读取」再试一次。",
       "keychainPrompt": "已读到加密的登录态，但取不到解密密钥：请在 macOS 弹出的钥匙串窗口里点「允许」，然后点「重新读取」。",

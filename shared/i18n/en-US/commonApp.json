@@ -394,7 +394,8 @@
         "platform_token_missing": "No platform session yet — paste the userToken",
         "platform_token_expired": "Platform session expired — paste a new userToken",
         "invalid_platform_token": "Malformed platform session: paste the userToken value (a full {'{\"value\":\"…\"}'} blob also works)",
-        "timeout": "Reading the session timed out — try again later"
+        "timeout": "Reading the session timed out — try again later",
+        "scan_failed": "The background session scan failed — try again later"
       },
       "scanFailedHint": "The browser scan did not finish this time (timeout or background process error). Click \"Read again\" to retry.",
       "keychainPrompt": "An encrypted session was found but the decryption key was not available: click Allow in the macOS keychain dialog, then click \"Read again\".",
