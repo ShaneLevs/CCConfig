@@ -1173,12 +1173,12 @@ const refreshAll = async ({ force = false } = {}) => {
 
 // 单次扫描上限：钥匙串授权框没人点时，浏览器侧的单个超时是 5s，但连锁等待可能更长。
 // 到点还没回结果就放弃这一轮（返回 timeout），绝不让一条链挂死 UI。
+const CAPTURE_TIMEOUT_MS = 25 * 1000
 // 环境变量只给冒烟测试把 25s 压到毫秒级用，生产不设。
 const captureTimeoutMs = () => {
   const override = Number(process.env.CCCONFIG_COOKIE_CAPTURE_TIMEOUT_MS)
-  return Number.isFinite(override) && override > 0 ? override : 25 * 1000
+  return Number.isFinite(override) && override > 0 ? override : CAPTURE_TIMEOUT_MS
 }
-const CAPTURE_TIMEOUT_MS = 25 * 1000
 // 探测缓存：同一 provider + customDirs + preferredBrowser 的成功结果 30 秒内直接复用，
 // 避免用户连点「添加 / 编辑」时反复扫盘。失败结果不缓存（用户可能刚在浏览器里登录完）。
 const CAPTURE_CACHE_TTL_MS = 30 * 1000
