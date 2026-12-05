@@ -14,6 +14,7 @@ import ApiKeyInput from "../../components/ApiKeyInput.vue";
 import DynamicKvEditor from "../../components/DynamicKvEditor.vue";
 import ModelFormDialog from "../../components/ModelFormDialog.vue";
 import BrandMark from "../../components/BrandMark.vue";
+import ModelLabel from "../../components/ModelLabel.vue";
 import BatchAddModelsDialog from "./components/BatchAddModelsDialog.vue";
 import DispatchDialog from "./components/DispatchDialog.vue";
 import { formatNumber } from "../../utils/format";
@@ -605,8 +606,7 @@ onMounted(refresh);
             <div class="common-model-item" v-for="m in prov.models" :key="m.id">
               <BrandMark :brand="modelMark(m)" :name="m.name || m.id" :size="16" class="common-model-mark" />
               <div class="common-model-info">
-                <span class="common-model-name common-copyable" :title="`${m.id}\n${t('commonApp.config.clickToCopy')}`" @click="copyText(m.id)">{{ m.id }}</span>
-                <span v-if="m.name && m.name !== m.id" class="common-model-sub" :title="m.name">{{ m.name }}</span>
+                <ModelLabel :model="m" copyable :copy-title="t('commonApp.config.clickToCopy')" @copy="copyText" />
                 <Tag v-if="m.reasoning" size="small" theme="warning" variant="light">{{ t('commonApp.config.reasoningTag') }}</Tag>
               </div>
               <div v-if="modelMetaText(m)" class="common-model-meta" :title="modelMetaText(m)">{{ modelMetaText(m) }}</div>

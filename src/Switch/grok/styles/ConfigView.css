@@ -56,7 +56,6 @@
 .grok-model-item:hover { background: var(--td-bg-color-container-hover); }
 .grok-model-mark { margin-right: -2px; }
 .grok-model-info { display: flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: wrap; }
-.grok-model-name { font-size: 13px; color: var(--td-text-color-primary); word-break: break-all; }
 .grok-model-sub { font-size: 11px; color: var(--td-text-color-placeholder); word-break: break-all; }
 .grok-model-actions { display: flex; align-items: center; gap: 0; flex-shrink: 0; }
 

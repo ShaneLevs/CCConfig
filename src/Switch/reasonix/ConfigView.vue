@@ -17,6 +17,7 @@ import { findModelPreset, getPresetValues } from "../../utils/modelPresets";
 import { useGatewayTakeover } from "../../composables/useGatewayTakeover";
 import { modelBrandById } from "../../utils/modelBrands";
 import BrandMark from "../../components/BrandMark.vue";
+import ModelLabel from "../../components/ModelLabel.vue";
 import "./styles/ConfigView.css";
 
 const { t } = useI18n();
@@ -618,7 +619,7 @@ onMounted(refresh);
               <div class="reasonix-model-tags">
                 <span v-for="m in p.models" :key="m" class="reasonix-model-tag">
                   <BrandMark :brand="modelBrandById(m)" :name="m" :size="12" class="reasonix-model-mark" />
-                  <span class="reasonix-model-tag-name">{{ m }}</span>
+                  <ModelLabel :model="{ id: m }" preset-fallback variant="tag" />
                   <Tag v-if="overrideLabel(p, m)" size="small" variant="light">{{ overrideLabel(p, m) }}</Tag>
                   <Tag v-if="isDefaultModel(p, m)" size="small" theme="success" variant="light">{{ t("common.default") }}</Tag>
                   <Tooltip v-if="!isDefaultModel(p, m)" :content="t('reasonix.model.setDefaultTooltip')" placement="top">

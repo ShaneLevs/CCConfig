@@ -17,6 +17,7 @@ import { filterModelOption, toModelAutoCompleteOptions } from "../../utils/model
 import { useGatewayTakeover } from "../../composables/useGatewayTakeover";
 import { modelBrandById } from "../../utils/modelBrands";
 import BrandMark from "../../components/BrandMark.vue";
+import ModelLabel from "../../components/ModelLabel.vue";
 import "./styles/ConfigView.css";
 
 const { t } = useI18n();
@@ -509,9 +510,7 @@ onMounted(refresh);
                   <div class="kimi-model-tags">
                     <span v-for="m in providerModels(p.name)" :key="m.alias" class="kimi-model-tag">
                       <BrandMark :brand="modelBrandById(m.alias)" :name="m.displayName || m.alias" :size="12" class="kimi-model-mark" />
-                      <span class="kimi-model-tag-name">{{ m.alias }}</span>
-                      <span v-if="m.displayName" class="kimi-model-tag-sub">{{ m.displayName }}</span>
-                      <span v-if="m.model && m.model !== m.alias" class="kimi-model-tag-sub">{{ m.model }}</span>
+                      <ModelLabel :model="m" id-field="alias" name-field="displayName" :extra-id-fields="['model']" variant="tag" />
                       <span v-if="m.maxContextSize" class="kimi-model-tag-sub">{{ formatNumber(m.maxContextSize) }}</span>
                       <Tag v-if="defaultModel === m.alias" size="small" theme="success" variant="light">{{ t("common.default") }}</Tag>
                       <Tooltip v-else-if="!p.managed" :content="t('kimi.config.setDefaultTooltip')" placement="top">

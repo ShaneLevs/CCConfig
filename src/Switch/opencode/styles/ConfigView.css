@@ -97,13 +97,6 @@
   overflow: hidden;
   flex: 1;
 }
-.oc-model-name {
-  font-size: 13px;
-  color: var(--td-text-color-primary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .oc-model-meta { display: flex; gap: 12px; font-size: 12px; color: var(--td-text-color-secondary); white-space: nowrap; }
 .oc-model-stat { white-space: nowrap; }
 .oc-model-actions {

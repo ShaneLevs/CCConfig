@@ -29,6 +29,7 @@ import { filterModelOption, toModelAutoCompleteOptions } from "../../utils/model
 import { useGatewayTakeover } from "../../composables/useGatewayTakeover";
 import { modelBrandById } from "../../utils/modelBrands";
 import BrandMark from "../../components/BrandMark.vue";
+import ModelLabel from "../../components/ModelLabel.vue";
 import "./styles/ConfigView.css";
 
 const { t } = useI18n();
@@ -492,9 +493,7 @@ onMounted(refresh);
                       <div v-for="m in p.models" :key="m.key" class="grok-model-item">
                         <div class="grok-model-info">
                           <BrandMark :brand="modelBrandById(m.key)" :name="m.name || m.key" :size="14" class="grok-model-mark" />
-                          <span class="grok-model-name">{{ m.key }}</span>
-                          <span v-if="m.model && m.model !== m.key" class="grok-model-sub mono">{{ m.model }}</span>
-                          <span v-if="m.name && m.name !== m.key" class="grok-model-sub">{{ m.name }}</span>
+                          <ModelLabel :model="m" id-field="key" name-field="name" :extra-id-fields="['model']" />
                           <span v-if="m.contextWindow" class="grok-model-sub">{{ formatNumber(m.contextWindow) }} ctx</span>
                           <Tag v-if="isDefault(m)" size="small" theme="warning" variant="light">{{ t("grok.config.defaultTag") }}</Tag>
                         </div>
@@ -535,8 +534,7 @@ onMounted(refresh);
           <div class="grok-ungrouped-list">
             <div v-for="m in ungrouped" :key="m.key" class="grok-ungrouped-item">
               <div class="grok-model-info">
-                <span class="grok-model-name">{{ m.key }}</span>
-                <span v-if="m.model && m.model !== m.key" class="grok-model-sub mono">{{ m.model }}</span>
+                <ModelLabel :model="m" id-field="key" name-field="name" :extra-id-fields="['model']" />
                 <Tag v-if="m.isBuiltinOverride" size="small" theme="default" variant="light">{{ t("grok.config.builtinOverride") }}</Tag>
                 <Tag v-else size="small" variant="outline">{{ backendLabel(resolvedConn(m).apiBackend) }}</Tag>
                 <span v-if="resolvedConn(m).baseUrl" class="grok-model-sub mono">{{ resolvedConn(m).baseUrl }}</span>

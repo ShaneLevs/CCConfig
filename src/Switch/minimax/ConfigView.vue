@@ -20,6 +20,7 @@ import { filterModelOption, toModelAutoCompleteOptions } from "../../utils/model
 import { useGatewayTakeover } from "../../composables/useGatewayTakeover";
 import { modelBrandById } from "../../utils/modelBrands";
 import BrandMark from "../../components/BrandMark.vue";
+import ModelLabel from "../../components/ModelLabel.vue";
 import "./styles/ConfigView.css";
 
 const { t } = useI18n();
@@ -421,8 +422,7 @@ onMounted(refresh);
                     <div class="minimax-model-tags">
                       <span v-for="m in p.models" :key="m.id" class="minimax-model-tag">
                         <BrandMark :brand="modelBrandById(m.id)" :name="m.name || m.id" :size="12" class="minimax-model-mark" />
-                        <span class="minimax-model-tag-name">{{ m.id }}</span>
-                        <span v-if="m.name && m.name !== m.id" class="minimax-model-tag-sub">{{ m.name }}</span>
+                        <ModelLabel :model="m" variant="tag" />
                         <span v-if="m.contextWindow" class="minimax-model-tag-sub">{{ formatNumber(m.contextWindow) }}</span>
                         <span v-if="m.inputTypes && m.inputTypes.length" class="minimax-model-tag-sub">
                           {{ m.inputTypes.map((type) => attachmentLabel(type)).join("/") }}

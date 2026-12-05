@@ -21,6 +21,7 @@ import { findModelPreset, getPresetValues } from "../../utils/modelPresets";
 import { useGatewayTakeover } from "../../composables/useGatewayTakeover";
 import { modelBrandById } from "../../utils/modelBrands";
 import BrandMark from "../../components/BrandMark.vue";
+import ModelLabel from "../../components/ModelLabel.vue";
 import "./styles/ConfigView.css";
 
 const { t } = useI18n();
@@ -307,7 +308,7 @@ onMounted(refresh);
                     <div class="hermes-model-tags">
                       <span v-for="m in p.models" :key="m.modelId" class="hermes-model-tag">
                         <BrandMark :brand="modelBrandById(m.modelId)" :name="m.modelId" :size="12" class="hermes-model-mark" />
-                        <span class="hermes-model-tag-name">{{ m.modelId }}</span>
+                        <ModelLabel :model="m" id-field="modelId" preset-fallback variant="tag" />
                         <span v-if="m.contextLength" class="hermes-model-tag-sub">{{ formatNumber(m.contextLength) }}</span>
                         <Tag v-if="isDefaultModel(p, m)" size="small" theme="success" variant="light">{{ t("common.default") }}</Tag>
                         <Tooltip :content="t('hermes.config.setDefaultTooltip')" placement="top">

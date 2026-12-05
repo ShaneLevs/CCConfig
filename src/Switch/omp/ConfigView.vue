@@ -16,6 +16,7 @@ import { useFirstProviderExpand } from "../../composables/useFirstProviderExpand
 import { useGatewayTakeover } from "../../composables/useGatewayTakeover";
 import { modelBrandById } from "../../utils/modelBrands";
 import BrandMark from "../../components/BrandMark.vue";
+import ModelLabel from "../../components/ModelLabel.vue";
 import "./styles/ConfigView.css";
 
 const { t } = useI18n();
@@ -296,7 +297,7 @@ onMounted(refresh);
               <div v-for="m in prov.models" :key="m.id" class="omp-model-item">
                 <BrandMark :brand="modelBrandById(m.id)" :name="m.name || m.id" :size="14" class="omp-model-mark" />
                 <Space size="6px" align="center" class="omp-model-info">
-                  <span class="omp-model-name">{{ m.name }}</span>
+                  <ModelLabel :model="m" />
                 </Space>
                 <Space size="12px" align="center" class="omp-model-meta">
                   <span class="omp-model-stat">{{ t("common.contextWindow") }}: {{ formatNumber(m.contextWindow) }}</span>

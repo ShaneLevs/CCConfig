@@ -76,8 +76,22 @@ const loadModelCandidates = async () => {
     // 请求期间 URL 已变化 → 丢弃过期结果
     if ((formData.value.baseUrl || '').trim() !== baseUrl) return;
     const ids = [...new Set((models || []).map(m => m.id).filter(Boolean))];
-    // 带 text：AutoComplete 的候选项按 text 过滤 / 回填，label 只负责展示。
-    modelCandidates.value = ids.map(id => ({ text: id, label: id, value: id, brand: modelBrandById(id) }));
+    // 候选按 ID 去重；同一 ID 可能对应带显示名的条目，优先取带名字的那条。
+    const nameById = new Map();
+    for (const model of models || []) {
+      if (!model || !model.id) continue;
+      if (!nameById.has(model.id) || (!nameById.get(model.id) && model.name)) {
+        nameById.set(model.id, model.name || "");
+      }
+    }
+    // 带 text：AutoComplete 的候选项按 text 过滤 / 回填，label / name 只负责展示。
+    modelCandidates.value = ids.map(id => ({
+      text: id,
+      label: id,
+      value: id,
+      brand: modelBrandById(id),
+      name: nameById.get(id) || "",
+    }));
   } catch {
     // 获取失败静默保持为空，不打断编辑
     if ((formData.value.baseUrl || '').trim() === baseUrl) modelCandidates.value = [];
