@@ -190,12 +190,6 @@ const removeItem = (item) => {
 const dialogVisible = ref(false);
 const editTarget = ref(null); // null = 新增
 const form = ref({ provider: "open-design", label: "", apiKey: "", platformToken: "" });
-// 读取请求序号：弹窗关闭 / 换了服务 / 又点了一次「重新读取」时，旧请求回来要丢弃，
-// 否则晚到的结果会把新弹窗的状态写成上一个服务商的。
-let readSeq = 0;
-const invalidateRead = () => {
-  readSeq += 1;
-};
 const providers = ref([]);
 // 上一次自动填入的备注名：只有「空着」或「还是自动名」时才跟着服务商一起改，
 // 用户自己改过的名字不会被切服务商覆盖掉
@@ -225,6 +219,13 @@ const manualCookie = ref("");
 
 // 真正要存进订阅的 Cookie：手填优先，其次才是自动读取的结果
 const effectiveCookie = computed(() => (manualCookie.value || "").trim() || capturedCookie.value);
+
+// 读取请求序号：弹窗关闭 / 换了服务 / 又点了一次「重新读取」时，旧请求回来要丢弃，
+// 否则晚到的结果会把新弹窗的状态写成上一个服务商的（captureCookie 现在最多要等 25s）。
+let readSeq = 0;
+const invalidateRead = () => {
+  readSeq += 1;
+};
 
 // 弹窗关闭时作废在途的读取：结果回来时状态已经被别处接管（关闭、重新打开）就不该再写
 watch(dialogVisible, (visible) => {
