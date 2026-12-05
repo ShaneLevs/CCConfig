@@ -985,6 +985,10 @@ const secretOf = (item) => decryptSecret(item.credential || item.cookie, item.cr
 // DeepSeek 的第二条密钥（platform.deepseek.com 的 userToken）：与 API Key 分开存、分开解密
 const platformTokenOf = (item) => decryptSecret(item.platformToken, ' DeepSeek 平台登录态 ')
 
+// 这条订阅该用哪把 Key：自动条目回通用配置取（本机不存副本），用户条目用本机加密副本
+const sourceKeyOf = (item) =>
+  isAutoItem(item) ? commonProviderKeyOf(item.commonProvider) : secretOf(item)
+
 // 刷新前把两条密钥拼成适配器契约里的 credential：带 platformToken 的适配器收对象，其余仍是字符串
 const credentialFor = (item, adapter, key) =>
   adapter && adapter.platformToken ? { key, platformToken: platformTokenOf(item) } : key
@@ -1020,7 +1024,7 @@ const refreshOne = async (item) => {
   let credential
   if (adapter.authKind === AUTH_API_KEY) {
     // 自动条目每次刷新都回通用配置取 Key：用户在通用里换了 Key 立即生效
-    const key = isAutoItem(item) ? commonProviderKeyOf(item.commonProvider) : secretOf(item)
+    const key = sourceKeyOf(item)
     if (!key) throw makeError(ERR_NO_KEY, 'api key required')
     // 适配器契约：带第二条密钥的站点收 { key, platformToken }；其余适配器仍按字符串取 key
     credential = credentialFor(item, adapter, key)
@@ -1304,7 +1308,8 @@ const updateSubscription = async ({ id, label, cookie, cookieSource, cookieDirs,
         item.commonProvider = ''
       }
       if (nextPlatform) item.platformToken = crypto.encrypt(nextPlatform)
-      const key = nextKey || secretOf(item)
+      // 自动条目本机没有 Key 副本：优先用本次粘贴的，其次回通用配置取
+      const key = nextKey || sourceKeyOf(item)
       if (!key) throw makeError(ERR_NO_KEY, 'api key required')
       const credential = adapter.platformToken
         ? { key, platformToken: nextPlatform || platformTokenOf(item) }

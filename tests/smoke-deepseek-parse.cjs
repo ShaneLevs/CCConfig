@@ -337,6 +337,37 @@ const callBalance = async (status, body) => {
   eq(missingTray.state, 'ok', '只填 Key 时 state 仍是 ok（余额可用）')
   eq(missingTray.today, null, '没有平台登录态时托盘不给今日金额')
 
+  // 自动关联条目（Key 在通用配置里，本机没有副本）只补平台登录态：
+  // 刷新时要能回通用配置取 Key，不能因为「本机没存 Key」就报 no_key
+  reset()
+  const PROVIDERS_DOC = 'ccconfig_common_providers'
+  store.set(PROVIDERS_DOC, {
+    _id: PROVIDERS_DOC,
+    data: { providers: [{ name: 'deepseek官方', baseUrl: 'https://api.deepseek.com/anthropic', apiKey: DEEPSEEK_KEY }] },
+  })
+  route('https://api.deepseek.com/user/balance', 200, BALANCE)
+  route('https://platform.deepseek.com/api/v0/usage/by_api_key/cost', 200, envelope(newFamily))
+  route('https://platform.deepseek.com/api/v0/usage/by_api_key/amount', 200, envelope(amountBody))
+  // 同一服务已有用户自己的条目时不会插自动条目：先清掉本次建的 DeepSeek 条目，
+  // 并把删除时记下的 dismissed 一并清掉（那只针对「用户删掉自动条目」的场景）
+  for (const existing of subs.getSubscriptions()) {
+    if (existing.provider === 'deepseek') subs.deleteSubscription(existing.id)
+  }
+  subs._internal.writeDocState({ items: subs._internal.readDocState().items, dismissed: [] })
+  const autoItem = subs.getSubscriptions().find((i) => i.credentialSource === 'common')
+  ok(!!autoItem, '通用配置里的 DeepSeek 供应商自动关联出一条订阅')
+  let autoErr = ''
+  let autoUpdated = null
+  try {
+    autoUpdated = await subs.updateSubscription({ id: autoItem.id, platformToken: PLATFORM_TOKEN })
+  } catch (e) {
+    autoErr = e.code
+  }
+  eq(autoErr, '', '自动条目只补平台登录态不会因为本机没 Key 而失败')
+  eq(autoUpdated?.hasPlatformToken, true, '自动条目补上平台登录态')
+  eq(autoUpdated?.credentialSource, 'common', '补平台登录态不改变「来自通用配置」的来源')
+  ok(!!autoUpdated?.snapshot?.today, '补完平台登录态后立刻拿到今日消耗')
+
   console.log(`\n${failed === 0 ? '✅' : '❌'} passed=${passed} failed=${failed}`)
   process.exit(failed === 0 ? 0 : 1)
 })()
