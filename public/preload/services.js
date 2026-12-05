@@ -888,6 +888,8 @@ window.services = {
   // 浏览器清单之外的兜底：让用户手选浏览器数据目录（返回校验结果，UI 存进 cookieDirs）
   pickSubscriptionCookieDir: subscriptions.pickCookieDir,
   openSubscriptionLogin: subscriptions.openLogin,
+  // 余额型卡片翻月：只拉指定月份的每日金额（当前月之外的月份按需请求）
+  fetchSubscriptionMonth: subscriptions.fetchSubscriptionMonth,
   // 桌面版托盘菜单用：只读缓存快照（不联网），文案已在 sidecar 侧本地化
   getSubscriptionsTray: subscriptions.getSubscriptionsTray,
   // uTools 快捷面板：只在具备自定义窗口能力的宿主里注册入口。

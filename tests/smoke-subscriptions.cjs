@@ -53,13 +53,18 @@ const eq = (a, b, name) => ok(JSON.stringify(a) === JSON.stringify(b), `${name}�
 // ==================== 1. 适配器与纯函数 ====================
 console.log('1. 适配器与纯函数')
 const providers = subs.getProviders()
-ok(providers.length === 3, 'getProviders 暴露三个服务')
+ok(providers.length === 4, 'getProviders 暴露四个服务')
 const openDesignProvider = providers.find((p) => p.id === 'open-design')
 const opencodeGoProvider = providers.find((p) => p.id === 'opencode-go')
 const commandCodeProvider = providers.find((p) => p.id === 'command-code')
 ok(openDesignProvider?.authKind === 'cookie', 'open-design 使用浏览器 Cookie')
 ok(opencodeGoProvider?.authKind === 'apiKey', 'OpenCode Go 使用 API Key')
 ok(commandCodeProvider?.authKind === 'apiKey', 'Command Code 使用 API Key')
+const deepseekProvider = providers.find((p) => p.id === 'deepseek')
+ok(deepseekProvider?.authKind === 'apiKey', 'DeepSeek 使用 API Key')
+ok(deepseekProvider?.optionalPlatformToken === true, 'DeepSeek 声明可选平台登录态')
+ok(deepseekProvider.loginUrl === 'https://platform.deepseek.com/usage', 'DeepSeek loginUrl 指向平台用量页')
+ok(!opencodeGoProvider?.optionalPlatformToken, '其它适配器没有平台登录态字段')
 ok(openDesignProvider.loginUrl === 'https://open-design.ai/cloud/dashboard', 'loginUrl 指向用量页面')
 eq(windowKeyOf(18000), 'session', '18000s = 5 小时会话窗口')
 eq(windowKeyOf(604800), 'week', '604800s = 周窗口')
@@ -344,6 +349,84 @@ eq(subs.getSubscriptions().filter((i) => i.credentialSource === SOURCE_COMMON).l
 // 收尾：清掉通用档与自动条目，后面的用例只看用户自己的订阅
 setCommonProviders([])
 subs.getSubscriptions()
+
+// ==================== 4d. DeepSeek 余额型：存储脱敏与实时峰谷 ====================
+console.log('4d. DeepSeek 余额型条目')
+// 平台登录态与 API Key 分开加密存；对外只给 hasPlatformToken，原文不出 preload
+const { publicItem, withLivePeak } = subs._internal
+const balanceSnapshot = {
+  billing: 'balance',
+  balance: { currency: 'CNY', total: -0.06, granted: 0, toppedUp: -0.06, available: false },
+  today: { date: '2026-12-05', cost: 1.25, tokens: 4200 },
+  month: { year: 2026, month: 12, cost: 9.5, days: [{ date: '2026-12-05', cost: 1.25 }] },
+  platformExpired: false,
+  windows: [],
+}
+const rawBalanceItem = {
+  id: 'ds1',
+  provider: 'deepseek',
+  label: 'DeepSeek',
+  credential: 'encrypted-api-key',
+  platformToken: 'encrypted-platform-token',
+  credentialSource: 'manual',
+  snapshot: balanceSnapshot,
+  lastError: '',
+  lastErrorAt: 0,
+  updatedAt: Date.now(),
+}
+const publicBalance = publicItem(rawBalanceItem, Date.parse('2026-03-10T02:00:00Z'))
+ok(!('platformToken' in publicBalance), '对外结构不返回 platformToken 原文')
+ok(!('credential' in publicBalance), '对外结构不返回 API Key 原文')
+eq(publicBalance.hasPlatformToken, true, 'hasPlatformToken 只反映「有没有存」')
+eq(publicItem({ ...rawBalanceItem, platformToken: '' }).hasPlatformToken, false, '没存平台登录态时 hasPlatformToken=false')
+eq(publicBalance.snapshot.platformExpired, false, 'platformExpired 透传')
+ok(publicBalance.snapshot.peak?.isPeak === true, '读列表时补上实时 peak（周二 10:00 峰价）')
+eq(publicBalance.snapshot.peak.nextChangeAt, Date.parse('2026-03-10T04:00:00Z'), 'peak.nextChangeAt 指向 12:00')
+eq(publicBalance.snapshot.peakWarningYear, null, '节假日表覆盖当年时不带警告')
+
+// 当前年份超出节假日表覆盖范围：卡片必须拿到 warningYear（并打 console.warn），不能静默按峰价算
+const origWarn = console.warn
+let warned = ''
+console.warn = (...args) => { warned += args.join(' ') }
+const uncovered = publicItem(rawBalanceItem, Date.parse('2028-05-05T02:00:00Z'))
+console.warn = origWarn
+eq(uncovered.snapshot.peakWarningYear, 2028, '未覆盖年份带上 peakWarningYear')
+ok(warned.includes('2028'), '未覆盖年份会 console.warn（不静默）')
+
+// peak 只在读时补，不写进库里的快照
+const quotaSnapshot = { plan: 'go', windows: [{ key: 'week', percent: 10 }] }
+eq(withLivePeak(quotaSnapshot, Date.now()), quotaSnapshot, '配额型快照不补 peak')
+eq(withLivePeak(null, Date.now()), null, '没有快照时原样返回')
+
+// 余额型托盘：state 不能因为「没有 windows」退化成 nodata
+writeDoc([
+  rawBalanceItem,
+  // 只填 API Key、没有平台登录态的降级态
+  {
+    id: 'ds2',
+    provider: 'deepseek',
+    label: 'Key only',
+    credential: 'encrypted-api-key-2',
+    credentialSource: 'manual',
+    snapshot: { ...balanceSnapshot, today: null, month: null },
+    lastError: '',
+    lastErrorAt: 0,
+    updatedAt: Date.now(),
+  },
+])
+const balanceTray = subs.getSubscriptionsTray()
+const trayDs1 = balanceTray.find((t) => t.id === 'ds1')
+eq(trayDs1.billing, 'balance', '托盘标记 billing=balance')
+eq(trayDs1.state, 'ok', '余额型 state !== nodata')
+eq(trayDs1.balance, { currency: 'CNY', amount: -0.06 }, '托盘带回余额数字')
+eq(trayDs1.today, { currency: 'CNY', amount: 1.25 }, '托盘带回今日金额')
+ok(typeof trayDs1.peak.isPeak === 'boolean', '托盘带回峰谷判定')
+eq(trayDs1.windows, [], '余额型没有进度窗口（小浮窗圆环会跳过它）')
+const trayDs2 = balanceTray.find((t) => t.id === 'ds2')
+eq(trayDs2.billing, 'balance', '降级态也是余额型')
+eq(trayDs2.today, null, '降级态不给今日金额（不显示假数字）')
+eq(trayDs2.state, 'ok', '降级态仍有余额，state=ok')
+writeDoc(kept)
 
 // ==================== 5. 名称修改不联网 ====================
 console.log('5. 名称修改')

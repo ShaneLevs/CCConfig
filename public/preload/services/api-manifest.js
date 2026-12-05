@@ -588,6 +588,7 @@ module.exports = {
     "pickSubscriptionCookieDir",
     "openSubscriptionLogin",
     "getSubscriptionsTray",
+    "fetchSubscriptionMonth",
   ],
 
   agentInfo: ["getAgentInstallInfo"],
