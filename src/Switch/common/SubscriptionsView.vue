@@ -190,6 +190,12 @@ const removeItem = (item) => {
 const dialogVisible = ref(false);
 const editTarget = ref(null); // null = 新增
 const form = ref({ provider: "open-design", label: "", apiKey: "", platformToken: "" });
+// 读取请求序号：弹窗关闭 / 换了服务 / 又点了一次「重新读取」时，旧请求回来要丢弃，
+// 否则晚到的结果会把新弹窗的状态写成上一个服务商的。
+let readSeq = 0;
+const invalidateRead = () => {
+  readSeq += 1;
+};
 const providers = ref([]);
 // 上一次自动填入的备注名：只有「空着」或「还是自动名」时才跟着服务商一起改，
 // 用户自己改过的名字不会被切服务商覆盖掉
@@ -220,6 +226,11 @@ const manualCookie = ref("");
 // 真正要存进订阅的 Cookie：手填优先，其次才是自动读取的结果
 const effectiveCookie = computed(() => (manualCookie.value || "").trim() || capturedCookie.value);
 
+// 弹窗关闭时作废在途的读取：结果回来时状态已经被别处接管（关闭、重新打开）就不该再写
+watch(dialogVisible, (visible) => {
+  if (!visible) invalidateRead();
+});
+
 // 手填框一改就同步状态：填了 → 手填；清空 → 回到浏览器读取 / 未找到（编辑时回到「沿用已保存」）
 watch(manualCookie, (val) => {
   if ((val || "").trim()) {
@@ -246,6 +257,7 @@ const openAdd = () => {
   form.value = { provider: first, label: autoLabelOf(first), apiKey: "", platformToken: "" };
   autoLabel.value = form.value.label;
   formDirs.value = [];
+  invalidateRead();
   capturedCookie.value = "";
   capturedBrowser.value = "";
   manualCookie.value = "";
@@ -266,6 +278,7 @@ const openEdit = (item) => {
   // 编辑时不动备注名：沿用用户既有的叫法
   autoLabel.value = "";
   formDirs.value = Array.isArray(item.cookieDirs) ? [...item.cookieDirs] : [];
+  invalidateRead();
   capturedCookie.value = "";
   capturedBrowser.value = "";
   manualCookie.value = "";
@@ -278,10 +291,10 @@ const openEdit = (item) => {
 
 /**
  * 读本机浏览器 Cookie。
- * 服务层是同步的（几十毫秒，首次扫描或钥匙串弹窗可能到 20 秒），
- * 所以先让出一帧把 loading 画出来，避免点了没反应。
+ * 服务层现在是异步的（扫描在后台 worker 里跑，未命中时要遍历全部浏览器候选），
+ * 这里必须 await：同步取返回值会拿到 Promise，`res.found` 永远是 undefined。
  */
-const readCookie = () => {
+const readCookie = async () => {
   if (!consentEnabled.value) {
     openConsent();
     return;
@@ -295,31 +308,46 @@ const readCookie = () => {
         : "notfound";
     return;
   }
+  const seq = ++readSeq;
+  const provider = form.value.provider;
   captureState.value = "reading";
   captureReason.value = "";
-  setTimeout(() => {
-    try {
-      const res = window.services.captureSubscriptionCookie(form.value.provider, {
+  try {
+    // 编辑时把上次命中的浏览器带上：服务层先查它，命中就不必再扫清单
+    const preferred =
+      editTarget.value && editTarget.value.cookieSource !== "manual"
+        ? editTarget.value.cookieSource || ""
+        : "";
+    const res =
+      (await window.services.captureSubscriptionCookie(provider, {
         customDirs: formDirs.value,
-      }) || {};
-      if (res.found) {
-        capturedCookie.value = res.header;
-        capturedBrowser.value = res.browser || "";
-      } else {
-        capturedCookie.value = "";
-        // 未命中原因：钥匙串被拒 > 应用绑定加密 > 环境不支持 > 普通未找到
-        captureReason.value = res.keychainBlocked
-          ? "keychain"
-          : res.appBound
-            ? "appBound"
-            : res.supported === false
-              ? "unsupported"
-              : "";
-      }
-    } catch (e) {
+        preferredBrowser: preferred,
+      })) || {};
+    // 弹窗已关闭 / 换了服务 / 又发起了新的一轮：这一份结果作废，不写任何 state
+    if (seq !== readSeq) return;
+    if (res.found) {
+      capturedCookie.value = res.header;
+      capturedBrowser.value = res.browser || "";
+    } else {
       capturedCookie.value = "";
-      console.error("读取登录态失败:", e);
-    } finally {
+      // 未命中原因：超时/扫描失败 > 钥匙串被拒 > 应用绑定加密 > 环境不支持 > 普通未找到
+      captureReason.value =
+        res.error === "timeout" || res.error === "scan_failed"
+          ? "scanFailed"
+          : res.keychainBlocked
+            ? "keychain"
+            : res.appBound
+              ? "appBound"
+              : res.supported === false
+                ? "unsupported"
+                : "";
+    }
+  } catch (e) {
+    if (seq !== readSeq) return;
+    capturedCookie.value = "";
+    console.error("读取登录态失败:", e);
+  } finally {
+    if (seq === readSeq) {
       // 手填的 Cookie 优先于自动读取的结果：这时不需要「已从某浏览器读到」/「没找到」这类提示
       captureState.value = manualCookie.value.trim()
         ? "manual"
@@ -327,7 +355,7 @@ const readCookie = () => {
           ? "found"
           : "notfound";
     }
-  }, 30);
+  }
 };
 
 // 让用户手选浏览器数据目录（预置到 formDirs，读 Cookie 时优先用它）

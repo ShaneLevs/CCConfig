@@ -24,7 +24,8 @@ const os = require('node:os')
 const path = require('node:path')
 const https = require('node:https')
 const crypto = require('./crypto')
-const { findCookies, inspectDir } = require('./browser-cookies')
+const { inspectDir } = require('./browser-cookies')
+const { createWorkerRunner, resolveWorkerPath } = require('./worker-runner')
 const { t } = require('./i18n')
 const { assertSafeUrl, safeLookup } = require('./net-guard')
 const { readCommonProviders } = require('./common')
@@ -67,6 +68,10 @@ const ERR_MANUAL_ONLY = 'manual_only'
 const ERR_PLATFORM_BLOCKED = 'platform_blocked'
 const ERR_PLATFORM_TOKEN_MISSING = 'platform_token_missing'
 const ERR_PLATFORM_TOKEN_EXPIRED = 'platform_token_expired'
+// 用户粘贴的平台登录态认不出（空串 / 截断 JSON / value 不是字符串）
+const ERR_INVALID_PLATFORM_TOKEN = 'invalid_platform_token'
+// Cookie 扫描超过上限（钥匙串授权框没人点等），UI 给「稍后重试」，不当成没登录
+const ERR_TIMEOUT = 'timeout'
 
 const makeError = (code, message, extra) => Object.assign(new Error(message), { code, ...extra })
 
@@ -982,8 +987,68 @@ const decryptSecret = (encrypted, label) => {
 // 兼容旧数据的 cookie 字段；新条目统一写 credential
 const secretOf = (item) => decryptSecret(item.credential || item.cookie, item.credential ? ' API Key ' : ' Cookie ')
 
-// DeepSeek 的第二条密钥（platform.deepseek.com 的 userToken）：与 API Key 分开存、分开解密
-const platformTokenOf = (item) => decryptSecret(item.platformToken, ' DeepSeek 平台登录态 ')
+/**
+ * 平台登录态归一化：用户在 platform.deepseek.com 的 Local Storage 里复制到的往往不是裸 token，
+ * 而是 `{"value":"…","__version":"0"}`（DevTools 的「值」列就是这段 JSON）；也常见再包一层引号的
+ * 双层编码、`userToken=` 前缀、整段带首尾引号。整段去当 Bearer 会被平台回 40003，
+ * 所以落盘前统一收成一个干净 token，服务层是唯一入口（UI 不做剥离）。
+ *
+ * 认得出的形状（全部收成同一个 token）：
+ *   纯 token / JSON 对象序列化 / 双层编码 JSON / userToken= 前缀 / 整段带引号 / 直接传对象
+ * 认不出（空串、`{}`、value 为空或非字符串、截断 JSON）抛 invalid_platform_token，
+ * 不允许把整段 JSON 存成登录态。
+ */
+const normalizePlatformToken = (raw, depth = 0) => {
+  if (depth > 4) throw makeError(ERR_INVALID_PLATFORM_TOKEN, 'platform token nested too deep')
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    if (!Object.prototype.hasOwnProperty.call(raw, 'value')) {
+      throw makeError(ERR_INVALID_PLATFORM_TOKEN, 'platform token object has no value')
+    }
+    return normalizePlatformToken(raw.value, depth + 1)
+  }
+  if (typeof raw !== 'string') throw makeError(ERR_INVALID_PLATFORM_TOKEN, 'platform token must be a string')
+  // 整段粘贴时可能带换行 / 制表符：先去掉所有空白（token 本身不含空白）
+  let text = raw.replace(/\s+/g, '')
+  if (!text) throw makeError(ERR_INVALID_PLATFORM_TOKEN, 'platform token is empty')
+  // DevTools 里可能连着 `userToken=` 一起复制
+  text = text.replace(/^userToken=/i, '')
+  if (!text) throw makeError(ERR_INVALID_PLATFORM_TOKEN, 'platform token is empty')
+  // 只有看起来像 JSON 值时才尝试解析：普通 token 里出现数字/字母不会被误当成 JSON
+  const looksJson = text.startsWith('{') || text.startsWith('[') || text.startsWith('"')
+  if (!looksJson) return text
+  let parsed
+  try {
+    parsed = JSON.parse(text)
+  } catch (e) {
+    // 截断的 JSON / 没闭合的引号：宁可直接报格式错误，也不要存成整段
+    throw makeError(ERR_INVALID_PLATFORM_TOKEN, 'platform token is not valid JSON')
+  }
+  // JSON 字符串里可能又套了一层（`"{\"value\":\"…\"}"`）
+  if (typeof parsed === 'string') return normalizePlatformToken(parsed, depth + 1)
+  if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+    return normalizePlatformToken(parsed, depth + 1)
+  }
+  throw makeError(ERR_INVALID_PLATFORM_TOKEN, 'platform token is not a token')
+}
+
+// 「留空 = 沿用已存值」的判定：只有 undefined / null 算「没传这个字段」（UI 空输入框
+// 传的就是 undefined）。显式传空串 / 纯空白是用户真粘了东西但认不出，必须走 normalize
+// 报 invalid_platform_token，不能静默当成「沿用」——否则用户以为换了登录态其实没换。
+const isBlankPlatformToken = (raw) => raw === undefined || raw === null
+
+// DeepSeek 的第二条密钥（platform.deepseek.com 的 userToken）：与 API Key 分开存、分开解密。
+// 历史脏数据（库里存的是整段 JSON）在这里再归一化一次：幂等，且不会再拿整段去当 Bearer。
+// 认不出时当作没填，让卡片给出「重新粘贴」的引导。
+const platformTokenOf = (item) => {
+  const raw = decryptSecret(item.platformToken, ' DeepSeek 平台登录态 ')
+  if (!raw) return ''
+  try {
+    return normalizePlatformToken(raw)
+  } catch (e) {
+    console.warn('[subscriptions] 已存的平台登录态无法识别，按未填写处理')
+    return ''
+  }
+}
 
 // 这条订阅该用哪把 Key：自动条目回通用配置取（本机不存副本），用户条目用本机加密副本
 const sourceKeyOf = (item) =>
@@ -1106,40 +1171,191 @@ const refreshAll = async ({ force = false } = {}) => {
 
 // ==================== Cookie 获取 ====================
 
+// 单次扫描上限：钥匙串授权框没人点时，浏览器侧的单个超时是 5s，但连锁等待可能更长。
+// 到点还没回结果就放弃这一轮（返回 timeout），绝不让一条链挂死 UI。
+// 环境变量只给冒烟测试把 25s 压到毫秒级用，生产不设。
+const captureTimeoutMs = () => {
+  const override = Number(process.env.CCCONFIG_COOKIE_CAPTURE_TIMEOUT_MS)
+  return Number.isFinite(override) && override > 0 ? override : 25 * 1000
+}
+const CAPTURE_TIMEOUT_MS = 25 * 1000
+// 探测缓存：同一 provider + customDirs + preferredBrowser 的成功结果 30 秒内直接复用，
+// 避免用户连点「添加 / 编辑」时反复扫盘。失败结果不缓存（用户可能刚在浏览器里登录完）。
+const CAPTURE_CACHE_TTL_MS = 30 * 1000
+const captureCache = new Map() // cacheKey -> { at, result }
+// 同一 provider 同时只允许一个扫描在跑：后来的请求排队，前一个完成后先看缓存能不能直接复用，
+// 不能才自己再扫（仍然串行）。扫描争抢的是全局资源（钥匙串弹框、sqlite 临时副本），
+// 并行只会更慢，还可能出现多个子进程。
+const captureQueues = new Map() // provider -> 队列尾巴（永远不会 reject）
+
+const captureCacheKeyOf = (provider, customDirs, preferredBrowser) =>
+  `${provider}|${(customDirs || []).join('\n')}|${preferredBrowser || ''}`
+
+const freshCaptureCache = (key) => {
+  const entry = captureCache.get(key)
+  if (!entry) return null
+  if (Date.now() - entry.at > CAPTURE_CACHE_TTL_MS) {
+    captureCache.delete(key)
+    return null
+  }
+  return entry.result
+}
+
+const enqueueCapture = (provider, job) => {
+  const prev = captureQueues.get(provider) || Promise.resolve()
+  const run = prev.then(job, job)
+  const tail = run.then(
+    () => {},
+    () => {},
+  )
+  captureQueues.set(provider, tail)
+  tail.then(() => {
+    if (captureQueues.get(provider) === tail) captureQueues.delete(provider)
+  })
+  return run
+}
+
 /**
- * 从本机浏览器读 Cookie（同步、单次、几百毫秒）。UI 侧用「点按钮 → 立刻调」而不是长轮询，
- * 桌面版 bridge 的 RPC 有 35s 上限，慢操作不���塞在里面。
+ * 真正的扫描：把参数交给独立的采集 worker 跑 findCookies。
+ * 返回 findCookies 的原始结果；超时/起进程失败也以普通对象返回，由上层整形。
+ */
+const scanInWorker = (payload) =>
+  new Promise((resolve) => {
+    let runner = null
+    let settled = false
+    const finish = (value) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      try {
+        if (runner) runner.terminate()
+      } catch {
+        /* ignore */
+      }
+      resolve(value)
+    }
+    const timer = setTimeout(() => finish({ timeout: true }), captureTimeoutMs())
+    try {
+      runner = createWorkerRunner(resolveWorkerPath('cookie-worker.js'), {
+        forceChild: process.env.CCCONFIG_COOKIE_WORKER_TRANSPORT === 'child',
+        label: 'cookie',
+      })
+    } catch (e) {
+      finish({ error: `worker_unavailable: ${(e && e.message) || e}` })
+      return
+    }
+    // worker 每任务一个：扫描是一次性的重活，复用线程反而要处理上一次的钥匙串状态
+    runner.on('message', (msg) => {
+      if (!msg || msg.id !== 1) return
+      if (msg.ok) finish(msg.result || {})
+      else finish({ error: msg.error || 'scan_failed' })
+    })
+    runner.on('error', (e) => finish({ error: (e && e.message) || 'worker_error' }))
+    runner.on('exit', (code) => finish({ error: `worker_exit_${code}` }))
+    try {
+      runner.postMessage({
+        id: 1,
+        hosts: payload.hosts,
+        names: payload.names,
+        customDirs: payload.customDirs,
+        preferredBrowser: payload.preferredBrowser,
+      })
+    } catch (e) {
+      finish({ error: (e && e.message) || 'worker_post_failed' })
+    }
+  })
+
+// 单测注入点：替换「起 worker 跑 findCookies」这一步（不导出给渲染层）。
+// 生产路径永远是 scanInWorker（它自己带超时并会 terminate worker）；注入的假扫描
+// 也要同样受上限约束，否则测试里一个忘记加超时的假函数就能挂死调用方。
+let captureScanner = null
+const withCaptureTimeout = (promise) =>
+  new Promise((resolve) => {
+    let done = false
+    const timer = setTimeout(() => {
+      if (done) return
+      done = true
+      resolve({ timeout: true })
+    }, captureTimeoutMs())
+    Promise.resolve(promise).then(
+      (value) => {
+        if (done) return
+        done = true
+        clearTimeout(timer)
+        resolve(value)
+      },
+      (error) => {
+        if (done) return
+        done = true
+        clearTimeout(timer)
+        resolve({ error: (error && error.message) || 'scan_failed' })
+      },
+    )
+  })
+const runCaptureScan = (payload) =>
+  captureScanner ? withCaptureTimeout(captureScanner(payload)) : scanInWorker(payload)
+
+/**
+ * 从本机浏览器读 Cookie（异步：扫描在独立 worker 里跑，主线程不再被占住）。
+ *
+ * 桌面版 bridge 对返回 Promise 的方法走异步任务通道，所以这里声明成 async 后
+ * WebView 只等「函数调用 + 判定 thenable」这一小段；uTools 版直接 await 即可，语义一致。
  *
  * customDirs：用户手选的浏览器数据目录，优先级高于内置清单（读不到时的补救手段）。
+ * preferredBrowser：这条订阅上次命中的浏览器（cookieSource），先试它。
  */
-const captureCookie = (provider, { customDirs = [] } = {}) => {
+const captureCookie = async (provider, { customDirs = [], preferredBrowser = '' } = {}) => {
   requireSubscriptionConsent()
   const adapter = getAdapter(provider)
   if (!adapter) return { found: false, error: 'unknown_provider' }
   if (adapter.authKind === AUTH_API_KEY) return { found: false, error: 'api_key_provider' }
-  const result = findCookies({
-    hosts: adapter.cookieHosts,
-    names: adapter.cookieNames,
-    customDirs: Array.isArray(customDirs) ? customDirs : [],
-  })
-  const hit = result.cookies.find((c) => adapter.cookieNames.includes(c.name))
-  if (!hit) {
+  const dirs = Array.isArray(customDirs) ? customDirs : []
+  const preferred = typeof preferredBrowser === 'string' ? preferredBrowser : ''
+
+  const key = captureCacheKeyOf(provider, dirs, preferred)
+  const cached = freshCaptureCache(key)
+  if (cached) return cached
+
+  // 同一 provider 已经排了扫描：先等它跑完（串行），完成后按本次参数看缓存能不能复用；
+  // 参数完全一致就直接拿结论，否则自己再扫一次 —— 但队列保证不会叠成多个子进程。
+  const runScan = async () => {
+    const after = freshCaptureCache(key)
+    if (after) return after
+    const raw = await runCaptureScan({
+      hosts: adapter.cookieHosts,
+      names: adapter.cookieNames,
+      customDirs: dirs,
+      preferredBrowser: preferred,
+    })
+    if (raw && raw.timeout) return { found: false, error: ERR_TIMEOUT }
+    if (!raw || raw.error) {
+      return { found: false, error: 'scan_failed', keychainBlocked: '', browsers: [] }
+    }
+    const hit = (raw.cookies || []).find((c) => adapter.cookieNames.includes(c.name))
+    if (!hit) {
+      return {
+        found: false,
+        appBound: !!raw.appBound,
+        supported: !!raw.supported,
+        // 钥匙串授权框没被点允许时，macOS 只能读到密文 → UI 要专门提示「去点允许」
+        keychainBlocked: raw.keychainBlocked || '',
+        browsers: Array.isArray(raw.cookies) ? raw.cookies.map((c) => c.browser) : [],
+      }
+    }
     return {
-      found: false,
-      appBound: !!result.appBound,
-      supported: !!result.supported,
-      // 钥匙串授权框没被点允许时，macOS 只能读到密文 → UI 要专门提示「去点允许」
-      keychainBlocked: result.keychainBlocked || '',
-      browsers: Array.isArray(result.cookies) ? result.cookies.map((c) => c.browser) : [],
+      found: true,
+      browser: hit.browser,
+      // 完整 Cookie 头：目前只有一个会话 Cookie，但保留通用形状（多 Cookie 站点不需要改结构）
+      header: `${hit.name}=${hit.value}`,
+      keychainBlocked: raw.keychainBlocked || '',
     }
   }
-  return {
-    found: true,
-    browser: hit.browser,
-    // 完整 Cookie 头：目前只有一个会话 Cookie，但保留通用形状（多 Cookie 站点不需要改结构）
-    header: `${hit.name}=${hit.value}`,
-    keychainBlocked: result.keychainBlocked || '',
-  }
+
+  const result = await enqueueCapture(provider, runScan)
+  // 只缓存成功：失败可能是「刚登录完还没刷新」或钥匙串没点，用户马上重试应该真的重扫
+  if (result.found) captureCache.set(key, { at: Date.now(), result })
+  else captureCache.delete(key)
+  return result
 }
 
 /**
@@ -1220,7 +1436,10 @@ const addSubscription = async ({
   if (adapter.authKind === AUTH_API_KEY) {
     const key = String(apiKey || '').trim()
     if (!key) throw makeError(ERR_NO_KEY, 'api key required')
-    const platformSecret = adapter.platformToken ? String(platformToken || '').trim() : ''
+    // 平台登录态先归一化再加密：整段 JSON 存下来只会让平台回 40003
+    const platformSecret = adapter.platformToken && !isBlankPlatformToken(platformToken)
+      ? normalizePlatformToken(platformToken)
+      : ''
     // 先查一次：Key 无效就不该存进去，避免列表里多一条永远失败的记录
     const credential = adapter.platformToken ? { key, platformToken: platformSecret } : key
     const snapshot = await adapter.fetchUsage(credential)
@@ -1247,9 +1466,9 @@ const addSubscription = async ({
   let header = cookie ? normalizeCookieInput(cookie, adapter) : ''
   let source = cookieSource || ''
   if (!header) {
-    const captured = captureCookie(provider, { customDirs: dirs })
+    const captured = await captureCookie(provider, { customDirs: dirs })
     if (!captured.found) {
-      const err = makeError('not_found', 'cookie not found')
+      const err = makeError(captured.error || 'not_found', 'cookie not found')
       err.appBound = captured.appBound
       err.keychainBlocked = captured.keychainBlocked || ''
       throw err
@@ -1295,9 +1514,11 @@ const updateSubscription = async ({ id, label, cookie, cookieSource, cookieDirs,
     const adapter = getAdapter(item.provider)
     // 两条密钥分别可改：留空 = 沿用已存值（与「编辑时留空表示沿用」的交互一致）
     const nextKey = typeof apiKey === 'string' && apiKey.trim() ? apiKey.trim() : ''
+    // 平台登录态与 addSubscription 共用同一个归一化入口；`{}` / 截断 JSON 这类认不出的
+    // 输入要报 invalid_platform_token，不能静默当成「留空沿用旧值」。
     const nextPlatform =
-      adapter.platformToken && typeof platformToken === 'string' && platformToken.trim()
-        ? platformToken.trim()
+      adapter.platformToken && !isBlankPlatformToken(platformToken)
+        ? normalizePlatformToken(platformToken)
         : ''
     if (nextKey || nextPlatform) {
       requireSubscriptionConsent()
@@ -1373,8 +1594,12 @@ const reloginSubscription = async (id) => {
   if (getAdapter(item.provider)?.authKind === AUTH_API_KEY) {
     throw makeError(ERR_MANUAL_ONLY, 'api key must be updated manually')
   }
-  const captured = captureCookie(item.provider, { customDirs: normalizeDirs(item.cookieDirs) })
-  if (!captured.found) throw makeError('not_found', 'cookie not found')
+  // 上次命中的浏览器优先：用户重新登录多半还是在同一个浏览器里
+  const captured = await captureCookie(item.provider, {
+    customDirs: normalizeDirs(item.cookieDirs),
+    preferredBrowser: item.cookieSource === SOURCE_MANUAL ? '' : item.cookieSource || '',
+  })
+  if (!captured.found) throw makeError(captured.error || 'not_found', 'cookie not found')
   return updateSubscription({ id, cookie: captured.header, cookieSource: captured.browser || '' })
 }
 
@@ -1547,6 +1772,7 @@ module.exports = {
     parseDeepseekTokens,
     publicItem,
     withLivePeak,
+    normalizePlatformToken,
     AUTH_COOKIE,
     AUTH_API_KEY,
     SOURCE_MANUAL,
@@ -1554,5 +1780,16 @@ module.exports = {
     ERR_PLATFORM_BLOCKED,
     ERR_PLATFORM_TOKEN_MISSING,
     ERR_PLATFORM_TOKEN_EXPIRED,
+    ERR_INVALID_PLATFORM_TOKEN,
+    ERR_TIMEOUT,
+    CAPTURE_TIMEOUT_MS,
+    // 测试注入：替换 worker 扫描（不影响生产路径）与清空探测缓存
+    setCaptureScanner: (fn) => {
+      captureScanner = fn
+    },
+    clearCaptureCache: () => {
+      captureCache.clear()
+      captureQueues.clear()
+    },
   },
 }

@@ -51,6 +51,9 @@
     }
     if (!payload.ok) {
       const err = new Error(`AgentDeck: ${method} failed: ${payload.error}`);
+      // 服务层的结构化错误码有两套历史命名（code / svcCode）：两个都挂上，
+      // 渲染层才能按 e.code 选文案（订阅用量），旧调用方继续看 e.svcCode。
+      err.code = payload.code || "";
       err.svcCode = payload.svcCode || "";
       throw err;
     }
@@ -85,6 +88,7 @@
         else if (payload.status === "pending") resolve(pollAsyncTask(method, taskId));
         else if (payload.status === "error") {
           const err = new Error(`AgentDeck: ${method} failed: ${payload.error}`);
+          err.code = payload.code || "";
           err.svcCode = payload.svcCode || "";
           reject(err);
         } else reject(new Error(`AgentDeck: ${method} task result lost (${payload.status})`));

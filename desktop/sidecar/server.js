@@ -106,6 +106,10 @@ function registerAsyncTask(method, promise) {
     ok: false,
     value: null,
     error: "",
+    // 服务层的结构化错误码有两套历史命名：`code`（订阅用量 / 网关等）与
+    // `svcCode`（通用供应商 PROVIDER_EXISTS）。两条都回传给 WebView，
+    // 否则渲染层只能拿到 message，`e.code` 永远是 undefined → 文案退化成「接口异常」。
+    code: "",
     svcCode: "",
     waiters: [],
   };
@@ -137,6 +141,7 @@ function settleAsyncTask(task, ok, payload) {
     }
   } else {
     task.error = String((payload && payload.message) || payload);
+    task.code = String((payload && payload.code) || "");
     task.svcCode = String((payload && payload.svcCode) || "");
   }
   const cost = Date.now() - task.createdAt;
@@ -151,6 +156,7 @@ function sendPollResult(res, task) {
   return sendJson(res, 200, {
     status: "error",
     error: task.error,
+    code: task.code || undefined,
     svcCode: task.svcCode || undefined,
   });
 }
@@ -286,7 +292,12 @@ const server = http.createServer(async (req, res) => {
       clearTimeout(warnTimer);
       const message = String((e && e.message) || e);
       console.error(`[sidecar] ${method} 失败: ${message}`);
-      sendJson(res, 200, { ok: false, error: message, svcCode: (e && e.svcCode) || undefined });
+      sendJson(res, 200, {
+        ok: false,
+        error: message,
+        code: (e && e.code) || undefined,
+        svcCode: (e && e.svcCode) || undefined,
+      });
     }
     return;
   }
