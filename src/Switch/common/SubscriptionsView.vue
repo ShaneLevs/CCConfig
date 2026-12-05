@@ -643,12 +643,16 @@ const monthStateOf = (item) => {
     error: cached?.error || "",
     loading: monthLoading.value === key,
     future,
+    // 本月快照里没有 month（平台请求失败）时不能退化成「¥0.00 / 该月没有用量记录」：
+    // 那是编出来的零，比一句失败提示更误导。只有快照确实带 month 才认为有数据。
+    unavailable: isCurrent && !item.snapshot?.month && !item.snapshot?.platformExpired,
   };
 };
 
 const monthTitleOf = (state) => {
   if (state.isCurrent) return t("commonApp.subscription.monthlyTitle");
-  return t("commonApp.subscription.monthTotal", { year: state.year, month: state.month });
+  // 标题说「每日消耗」、页脚说「合计」：两处都用 monthTotal 会在同一张卡上重复两遍同一个句子
+  return t("commonApp.subscription.monthTitle", { year: state.year, month: state.month });
 };
 
 // 柱高按当月最大值归一；今天那根高亮（按北京时间的「今天」）
@@ -986,6 +990,9 @@ onUnmounted(() => {
               <Loading size="14px" />
               <span>{{ t('commonApp.subscription.monthlyLoading', { year: monthStateOf(item).year, month: monthStateOf(item).month }) }}</span>
             </div>
+            <div v-else-if="monthStateOf(item).unavailable" class="subs-month-empty is-error">
+              {{ t('commonApp.subscription.monthlyUnavailable') }}
+            </div>
             <div v-else-if="monthStateOf(item).error" class="subs-month-empty is-error">
               {{ t(`commonApp.subscription.error.${monthStateOf(item).error}`) }}
             </div>
@@ -1140,7 +1147,9 @@ onUnmounted(() => {
           </div>
         </div>
 
-        <div v-else class="subs-form-item">
+        <!-- 不能写成 v-else：平台登录态块插在 API Key 块与它之间，v-else 会配到新块上，
+             API Key 型（OpenCode Go / Command Code）编辑时就会同时冒出浏览器 Cookie 登录态。 -->
+        <div v-if="!isApiKeyProvider" class="subs-form-item">
           <label class="subs-form-label">{{ t('commonApp.subscription.loginState') }}</label>
           <div class="subs-login-box">
             <div v-if="captureState === 'reading'" class="subs-login-line">

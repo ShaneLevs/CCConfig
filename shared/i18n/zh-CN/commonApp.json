@@ -426,7 +426,9 @@
       "platformTokenPlaceholder": "粘贴 userToken 的值",
       "platformTokenHint": "登录 platform.deepseek.com → F12 → Application → Local Storage → https://platform.deepseek.com → 复制 userToken 的值。它只用于读取平台用量，加密保存在本机。",
       "platformTokenHowto": "打开平台用量页",
-      "balanceCurrencyNote": "余额来自 DeepSeek 公开接口，可能为负（欠费）。"
+      "balanceCurrencyNote": "余额来自 DeepSeek 公开接口，可能为负（欠费）。",
+      "monthTitle": "{year} 年 {month} 月每日消耗",
+      "monthlyUnavailable": "本月用量暂时取不到，点右上角刷新重试"
     }
   }
 }

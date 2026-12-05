@@ -426,7 +426,9 @@
       "platformTokenPlaceholder": "Paste the userToken value",
       "platformTokenHint": "Sign in at platform.deepseek.com → F12 → Application → Local Storage → https://platform.deepseek.com → copy the userToken value. It is used only to read platform usage and is encrypted on this machine.",
       "platformTokenHowto": "Open platform usage page",
-      "balanceCurrencyNote": "Balance comes from DeepSeek's public endpoint and may be negative (overdrawn)."
+      "balanceCurrencyNote": "Balance comes from DeepSeek's public endpoint and may be negative (overdrawn).",
+      "monthTitle": "Daily spend {month}/{year}",
+      "monthlyUnavailable": "Monthly usage is unavailable right now — use refresh at the top right"
     }
   }
 }
