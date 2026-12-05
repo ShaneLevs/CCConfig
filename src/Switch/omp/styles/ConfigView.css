@@ -84,13 +84,6 @@
 }
 /* Space 子项可收缩，保证模型名 ellipsis 生效 */
 .omp-model-info .t-space-item { min-width: 0; }
-.omp-model-name {
-  font-size: 13px;
-  color: var(--td-text-color-primary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .omp-model-id { font-size: 11px; color: var(--td-text-color-placeholder); }
 .omp-model-meta { font-size: 12px; color: var(--td-text-color-secondary); }
 .omp-model-stat { white-space: nowrap; }

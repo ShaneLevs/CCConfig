@@ -26,6 +26,7 @@ import { filterModelOption, toModelAutoCompleteOptions } from "../../utils/model
 import { useGatewayTakeover } from "../../composables/useGatewayTakeover";
 import { modelBrandById } from "../../utils/modelBrands";
 import BrandMark from "../../components/BrandMark.vue";
+import ModelLabel from "../../components/ModelLabel.vue";
 import "./styles/ConfigView.css";
 
 const { t } = useI18n();
@@ -540,8 +541,7 @@ onMounted(refresh);
             <div class="dsh-model-tags">
               <span v-for="m in official.models" :key="m.modelId" class="dsh-model-tag">
                 <BrandMark :brand="modelBrandById(m.modelId)" :name="m.name || m.modelId" :size="12" class="dsh-model-mark" />
-                <span class="dsh-model-tag-name">{{ m.modelId }}</span>
-                <span v-if="m.name && m.name !== m.modelId" class="dsh-model-tag-sub">{{ m.name }}</span>
+                <ModelLabel :model="m" id-field="modelId" variant="tag" />
                 <span v-if="m.contextWindow" class="dsh-model-tag-sub">{{ formatNumber(m.contextWindow) }}</span>
                 <span v-if="m.image" class="dsh-model-tag-sub">{{ t("dsh.config.image") }}</span>
                 <Tag v-if="isDefaultModel(OFFICIAL_ROUTE, m.modelId)" size="small" theme="success" variant="light">{{ t("common.default") }}</Tag>
@@ -634,8 +634,7 @@ onMounted(refresh);
                   <div class="dsh-model-tags">
                     <span v-for="m in p.models" :key="m.modelId" class="dsh-model-tag">
                       <BrandMark :brand="modelBrandById(m.modelId)" :name="m.name || m.modelId" :size="12" class="dsh-model-mark" />
-                      <span class="dsh-model-tag-name">{{ m.modelId }}</span>
-                      <span v-if="m.name && m.name !== m.modelId" class="dsh-model-tag-sub">{{ m.name }}</span>
+                      <ModelLabel :model="m" id-field="modelId" variant="tag" />
                       <span v-if="m.contextWindow" class="dsh-model-tag-sub">{{ formatNumber(m.contextWindow) }}</span>
                       <span v-if="m.image" class="dsh-model-tag-sub">{{ t("dsh.config.image") }}</span>
                       <Tag v-if="isDefaultModel(p.route, m.modelId)" size="small" theme="success" variant="light">{{ t("common.default") }}</Tag>

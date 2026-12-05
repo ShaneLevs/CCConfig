@@ -21,6 +21,7 @@ import { filterModelOption, toModelAutoCompleteOptions } from "../../utils/model
 import { useGatewayTakeover } from "../../composables/useGatewayTakeover";
 import { modelBrandById } from "../../utils/modelBrands";
 import BrandMark from "../../components/BrandMark.vue";
+import ModelLabel from "../../components/ModelLabel.vue";
 import "./styles/ConfigView.css";
 
 const { t } = useI18n();
@@ -387,8 +388,7 @@ onMounted(refresh);
                     <div class="qoder-model-tags">
                       <span v-for="m in p.models" :key="m.model" class="qoder-model-tag">
                         <BrandMark :brand="modelBrandById(m.model)" :name="m.displayName || m.model" :size="12" class="qoder-model-mark" />
-                        <span class="qoder-model-tag-name">{{ m.model }}</span>
-                        <span v-if="m.displayName && m.displayName !== m.model" class="qoder-model-tag-sub">{{ m.displayName }}</span>
+                        <ModelLabel :model="m" id-field="model" name-field="displayName" variant="tag" />
                         <span v-if="m.contextWindow" class="qoder-model-tag-sub">{{ formatNumber(m.contextWindow) }}</span>
                         <span v-if="m.vision" class="qoder-model-tag-sub">{{ t("qoder.config.vision") }}</span>
                         <span v-if="m.thinkingEnabled" class="qoder-model-tag-sub">{{ t("qoder.config.thinking") }}</span>

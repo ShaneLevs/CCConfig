@@ -53,7 +53,6 @@
 }
 .minimax-model-tag:hover { border-color: var(--td-brand-color); }
 .minimax-model-mark { margin-right: -2px; }
-.minimax-model-tag-name { font-size: 12px; color: var(--td-text-color-primary); }
 .minimax-model-tag-sub { font-size: 11px; color: var(--td-text-color-placeholder); }
 .minimax-model-tag-star { cursor: pointer; color: var(--td-warning-color); display: flex; align-items: center; padding: 2px; border-radius: var(--td-radius-small); }
 .minimax-model-tag-star:hover { background: var(--td-warning-color-1); }

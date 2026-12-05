@@ -30,28 +30,11 @@
   align-items: center;
   gap: 6px;
   min-width: 0;
-  max-width: 45%;
+  max-width: 62%;
   overflow: hidden;
   flex: 0 0 auto;
 }
-.common-model-name {
-  font-size: 13px;
-  color: var(--td-text-color-primary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  min-width: 0;
-  flex: 0 0 auto;
-}
-.common-model-sub {
-  font-size: 12px;
-  color: var(--td-text-color-placeholder);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  min-width: 0;
-  flex: 0 1 auto;
-}
+.common-model-info .model-label { flex: 0 1 auto; max-width: 100%; }
 .common-model-meta {
   flex: 1 1 0;
   min-width: 0;
