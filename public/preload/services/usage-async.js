@@ -8,12 +8,8 @@
 //
 // 注意：主线程侧 window.utools 是真实环境；本模块只处理 agent usage 统计相关入口。
 
-const fs = require('node:fs')
 const db = require('./db')
-const { Worker } = require("node:worker_threads");
-const { fork } = require("node:child_process");
-const { EventEmitter } = require("node:events");
-const path = require("node:path");
+const { createWorkerRunner: createRunner, resolveWorkerPath } = require('./worker-runner')
 
 // 与 usage.js 的 AGENT_USAGE_IDS 保持一致：通用统计任务需要一次读取全部 agent 历史档
 const AGENT_USAGE_IDS = [
@@ -37,68 +33,19 @@ const TASK_TIMEOUT_MS = 120_000;
 
 let _worker = null;
 let _seq = 0;
-let _workerThreadsUnsupported = false;
 // taskId -> { resolve, reject, timer }
 const _pending = new Map();
 
-// 源码直接 require 时 worker 与 usage-async 同目录；dist / sidecar 里 services.js
-// 在 preload 根目录，worker 在 services/ 子目录。两处都兼容。
-const workerPath = () => {
-  const direct = path.join(__dirname, "usage-worker.js");
-  return fs.existsSync(direct) ? direct : path.join(__dirname, "services", "usage-worker.js");
-};
-
-// 部分 Electron 宿主（目前 uTools）裁剪了 V8 worker 平台：require 正常，但
-// new Worker() 会抛 "V8 platform ... does not support creating Workers"。
-// 回退到宿主自带的 Electron Node 子进程，仍由独立进程跑重解析并通过 IPC 通信。
-const createChildProcessRunner = () => {
-  const child = fork(workerPath(), [], {
-    execPath: process.execPath,
-    env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
-    stdio: ["ignore", "ignore", "ignore", "ipc"],
-    windowsHide: true,
-  });
-  const runner = new EventEmitter();
-  runner.__kind = "child";
-  runner.__dead = false;
-  runner.postMessage = (msg) => {
-    if (!child.connected) throw new Error("统计子进程 IPC 已关闭");
-    child.send(msg);
-  };
-  runner.terminate = () => {
-    try { child.kill(); } catch { /* ignore */ }
-    return Promise.resolve();
-  };
-  child.on("message", (msg) => runner.emit("message", msg));
-  child.once("error", (error) => {
-    runner.__dead = true;
-    runner.emit("error", error);
-  });
-  child.once("exit", (code, signal) => {
-    runner.__dead = true;
-    runner.emit("exit", code, signal);
-  });
-  return runner;
-};
-
-const createWorkerRunner = () => {
-  if (process.env.CCCONFIG_USAGE_WORKER_TRANSPORT === "child") {
-    return createChildProcessRunner();
-  }
-  if (!_workerThreadsUnsupported) {
-    try {
-      return new Worker(workerPath());
-    } catch (e) {
-      _workerThreadsUnsupported = true;
-      console.warn("[usage-async] 宿主不支持 worker_threads，改用 Node 子进程:", e.message);
-    }
-  }
-  return createChildProcessRunner();
-};
+// worker 路径与「宿主不支持 worker_threads 时回退 Node 子进程」都抽到 worker-runner.js，
+// 与订阅 Cookie 采集共用同一套宿主兼容逻辑（两边各自记住探测结果没有意义）。
+const workerPath = () => resolveWorkerPath("usage-worker.js");
 
 const ensureWorker = () => {
   if (_worker && !_worker.__dead) return _worker;
-  const w = createWorkerRunner();
+  const w = createRunner(workerPath(), {
+    forceChild: process.env.CCCONFIG_USAGE_WORKER_TRANSPORT === "child",
+    label: "usage",
+  });
   w.__dead = false;
   w.__busy = false;
   w.on("message", (msg) => {

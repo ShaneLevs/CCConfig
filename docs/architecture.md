@@ -658,10 +658,11 @@ Open Design 没有可复用的 API Key，只能读取浏览器会话 Cookie；Op
 Cookie 来源（public/preload/services/browser-cookies.js）—— 浏览器清单**不是白名单**，只是加速表：
   查找顺序（命中即止，越靠前越可信）：
     1) 用户手选的目录 customDirs（订阅弹窗里的「选择目录」，存在 item.cookieDirs）
-    2) CHROMIUM_SOURCES 已知清单（chrome/edge/brave/chromium/vivaldi/arc/ego lite/quark/qqbrowser）
-    3) 自动发现 discoverChromiumRoots()：从 ~/Library/Application Support（win: AppData 的 Local/Roaming）
+    2) preferredBrowser（订阅条目的 cookieSource：上次命中的浏览器，命中就不必再扫清单）
+    3) CHROMIUM_SOURCES 已知清单（chrome/edge/brave/chromium/vivaldi/arc/ego lite/quark/qqbrowser）
+    4) 自动发现 discoverChromiumRoots()：从 ~/Library/Application Support（win: AppData 的 Local/Roaming）
        起扫 depth≤3，判据是「目录里有 Local State 且真有 Cookie 库」，实测 330ms 扫完 1500+ 目录
-    4) Firefox   5) Safari(macOS)
+    5) Firefox   6) Safari(macOS)
   Chromium 库路径：<root>/Cookies、<root>/Network/Cookies，profile 目录名先按
       Default / Default Profile / Profile N / Person N 匹配，再对任意子目录兜底（跳过 Cache 等 SKIP_DIRS）
       macOS：磁盘库加密 v10 → 钥匙串 “<Browser> Safe Storage” → PBKDF2-SHA1(salt=saltysalt,1003 轮,16B)
@@ -689,6 +690,21 @@ Cookie 来源（public/preload/services/browser-cookies.js）—— 浏览器清
      stop() 立即终止后续所有浏览器；失败结果只缓存 60s（用户这次点「拒绝」，下次点「允许」不该要重启插件）。
      不带 -w 的 `find-generic-password -s <svc>` 是 10ms 且不弹窗，用来廉价判断条目是否存在。
   keychainBlocked 会随 captureCookie 返回给渲染进程 → UI 显示「去 macOS 弹窗里点允许」而不是干巴巴「没找到」。
+
+  **扫描在后台 worker 里跑，captureCookie 是异步方法**：扫描本身几毫秒到 330ms（未命中扫完 1500+ 目录），
+  钥匙串没人点时更久。它以前是同步函数，桌面版走同步 XHR 就在 WebView 主线程上原地跑完，
+  实测「点添加订阅 → 弹窗出现 → 去点服务下拉」会卡 1.5s（帧间隔 1.5s、100ms 定时器迟到 1.45s）。
+  现在 captureCookie 是 async：同步只做授权检查，扫描交给 services/cookie-worker.js（独立线程 /
+  子进程，宿主兼容层见 services/worker-runner.js，与 usage-async 共用），主线程只做适配器选择与整形。
+  桌面版 bridge 对返回 Promise 的方法走异步任务通道，Rust / sidecar 不需要改。
+     - 单次上限 25s，超时返回 { found:false, error:'timeout' }（新错误码 timeout，中英文案在
+       commonApp.subscription.error.timeout），避免钥匙串弹窗挂死整条链；
+     - 同一 provider 串行（后来的请求等前一个，参数一致就直接复用其结论），不叠成多个子进程；
+     - 成功结果按 provider + customDirs + preferredBrowser 缓存 30s，失败不缓存（用户可能刚登录完）；
+     - 弹窗关闭 / 换了服务时 UI 会作废在途结果（readSeq），晚到的结果不写 state。
+  扫描顺序新增一位 preferredBrowser（订阅条目的 cookieSource，上次命中的浏览器）：
+  手选目录 → preferredBrowser → 已知清单 → 自动发现 → Firefox → Safari，命中即止的语义不变。
+  调用点全部改成 await：SubscriptionsView 的 readCookie、addSubscription、reloginSubscription。
 
 适配器（public/preload/services/subscriptions.js 的 ADAPTERS）:
   { id, authKind, loginUrl, fetchUsage(credential) }
@@ -757,6 +773,15 @@ Cookie 来源（public/preload/services/browser-cookies.js）—— 浏览器清
       i18n：卡片文案在 commonApp.subscription.{billing*,peak*,monthly*,platform*}；
           托盘三行文案在 native.json 的 tray.{subBalance,subToday,subPeak,subOffPeak,subPlatformMissing}
           （同步进 src-tauri/src/i18n.rs 的 TRAY_KEYS 清单）。
+      平台登录态归一化：用户在 DevTools 的 Local Storage 里复制到的是
+          {"value":"…","__version":"0"} 而不是裸 token，整段当 Bearer 会被平台回 40003。
+          normalizePlatformToken(raw) 是唯一入口（服务层，add/update 共用；UI 不剥离）：
+          纯 token / JSON 对象序列化 / 双层编码 JSON / userToken= 前缀 / 整段带引号 / 直接传对象
+          都收成同一个干净 token，落盘前先归一化再 crypto.encrypt；
+          空串 / {} / {"value":""} / {"value":123} / 截断 JSON 抛 invalid_platform_token。
+          历史脏数据在 platformTokenOf() 里再归一化一次（幂等，认不出按未填写处理），
+          所以老库不用迁移、也不会永远 40003。updateSubscription 只在 platformToken 为
+          undefined 时表示「沿用已存值」，显式传空串要报错。
       托盘：余额型条目返回 billing/balance/today/peak，state 不因「没有 windows」退化成 nodata；
           小浮窗圆环仍只取 windows.length > 0 的条目，余额型会被跳过（不会白屏）。
 
@@ -769,7 +794,8 @@ Cookie 来源（public/preload/services/browser-cookies.js）—— 浏览器清
   同一服务已有用户条目（手填 Key / Cookie）时不再插自动条目；用户在订阅页粘 Key 会接管
   （credentialSource 置 manual、清空 commonProvider），之后不再跟随通用配置。
 
-  自定义目录兜底：captureCookie(provider, {customDirs}) 把用户手选的目录传给 findCookies；
+  自定义目录兜底：captureCookie(provider, {customDirs, preferredBrowser}) 把用户手选的目录与上次
+  命中的浏览器传给 findCookies（async，见上文「扫描在后台 worker 里跑」）；
   pickCookieDir() 走 window.utools.showOpenDialog({properties:['openDirectory']}) → inspectDir() 校验
   （返回 {ok, dir, kind:'chromium'|'firefox'|'safari', name, dbCount}，没 Cookie 库则 ok:false + no_cookie_db）。
   注意桌面版 desktop/sidecar/utools-shim.js 的 showOpenDialog 原本只实现 `choose file`，
@@ -817,7 +843,11 @@ Cookie 来源（public/preload/services/browser-cookies.js）—— 浏览器清
       托盘每次展开都重读库；只有切到「用量」页签（或展开时正停在该页签）才按 5 分钟节流打一次接口，网关页签不发起订阅请求；订阅页保持挂载（v-if + v-show），所以必须在
       「页签变可见 / 窗口重新聚焦或可见」时重读库（只读，不联网），否则会出现「托盘已刷新、
       页面还是旧值」。只有首次挂载才按 5 分钟节流打一次接口。
-  冒烟测试：node tests/smoke-subscriptions.cjs（不联网，覆盖存储脱敏/托盘数据/窗口与倒计时换算）
+  冒烟测试：node tests/smoke-subscriptions.cjs（不联网，覆盖存储脱敏/托盘数据/窗口与倒计时换算）；
+  smoke-subscriptions-platform-token.cjs（六种合法形状 + 五种非法形状 + 历史脏数据迁移）、
+  smoke-subscriptions-capture-async.cjs（thenable / 主线程不被占 / 并发去重 / 超时）、
+  smoke-subscriptions-scan-order.cjs（preferredBrowser 优先位与回落）、
+  smoke-subscriptions-consent.cjs（未授权不扫描）。
 ```
 
 ### uTools 快捷面板（方案 B）

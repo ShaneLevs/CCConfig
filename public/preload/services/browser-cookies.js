@@ -701,19 +701,38 @@ const listBrowsers = () => {
   return list
 }
 
+// 真实读取器；findCookies 的 readers 参数可覆盖它们（单测注入假浏览器目录）。
+const DEFAULT_READERS = {
+  readChromium,
+  readFirefox,
+  readSafari,
+  discoverChromiumRoots,
+  inspectDir,
+  exists,
+  readFile: (p) => fs.readFileSync(p),
+}
+
 /**
  * 在本机所有能想到的地方找目标 Cookie。
  *
  * 顺序（命中即止，因为每多试一个没授权的浏览器就可能白等 5 秒钥匙串超时）：
  *   1. customDirs：用户手选的目录（最可信，放在最前）
- *   2. CHROMIUM_SOURCES：已知浏览器
- *   3. 自动发现的 Chromium 系应用（清单之外的壳浏览器 / Electron 应用）
- *   4. Firefox
- *   5. Safari（macOS）
+ *   2. preferredBrowser：这条订阅上次命中过的浏览器（避免每次从 Chrome 重新试一遍）
+ *   3. CHROMIUM_SOURCES：已知浏览器
+ *   4. 自动发现的 Chromium 系应用（清单之外的壳浏览器 / Electron 应用）
+ *   5. Firefox
+ *   6. Safari（macOS）
  *
+ * @param {object} [options]
+ * @param {string[]} [options.hosts]
+ * @param {string[]} [options.names]
+ * @param {string[]} [options.customDirs]
+ * @param {string} [options.preferredBrowser] 上次命中的浏览器显示名（订阅条目的 cookieSource）
+ * @param {object} [options.readers] 读取器覆盖（只给单测注入假浏览器用）
  * @returns {{ cookies: Array<{browser:string,host:string,name:string,value:string}>, appBound: boolean, supported: boolean, scanned: string[], keychainBlocked: string }}
  */
-const findCookies = ({ hosts = [], names = [], customDirs = [] } = {}) => {
+const findCookies = ({ hosts = [], names = [], customDirs = [], preferredBrowser = '', readers } = {}) => {
+  const read = readers ? { ...DEFAULT_READERS, ...readers } : DEFAULT_READERS
   const supported = sqliteAvailable() || (IS_MAC && names.length > 0)
   const cookies = []
   let appBound = false
@@ -727,6 +746,8 @@ const findCookies = ({ hosts = [], names = [], customDirs = [] } = {}) => {
   const missing = () => names.filter((n) => !cookies.some((c) => c.name === n))
   // 命中即止；另外钥匙串授权被拒/超时后立刻收手 —— 否则每个候选应用都各自等一次超时，界面会长时间无响应
   const stop = () => !missing().length || !!keychainBlocked
+  // 每个浏览器名最多尝试一次：preferred 命中后，后面的固定清单不再重复跑同一个库
+  const attempted = new Set()
   const attempt = (label, fn) => {
     scanned.push(label)
     try {
@@ -737,11 +758,29 @@ const findCookies = ({ hosts = [], names = [], customDirs = [] } = {}) => {
       else console.warn(`[subscriptions] ${label} 读取失败:`, e.message)
     }
   }
+  const attemptKnown = (source) => {
+    const name = source.name
+    attempted.add(name.toLowerCase())
+    if (stop()) return
+    const root = sourceRoot(source)
+    if (!root || !read.exists(root)) return
+    attempt(name, () => read.readChromium({ root, name, keychain: source.keychain }, wanted))
+  }
+  const attemptFirefox = (label = 'Firefox') => {
+    attempted.add('firefox')
+    if (stop()) return
+    attempt(label, () => read.readFirefox(wanted))
+  }
+  const attemptSafari = (label = 'Safari') => {
+    attempted.add('safari')
+    if (!IS_MAC || stop()) return
+    attempt(label, () => read.readSafari(wanted))
+  }
 
   // 1) 用户手选目录
   const customRoots = []
   for (const dir of customDirs || []) {
-    const info = inspectDir(dir)
+    const info = read.inspectDir(dir)
     if (!info.ok) continue
     if (info.kind === 'chromium') {
       for (const root of info.roots) {
@@ -750,10 +789,10 @@ const findCookies = ({ hosts = [], names = [], customDirs = [] } = {}) => {
         customRoots.push(source)
       }
     } else if (info.kind === 'firefox') {
-      attempt('Firefox(手动目录)', () => readFirefox(wanted, info.roots))
+      attempt('Firefox(手动目录)', () => read.readFirefox(wanted, info.roots))
     } else if (info.kind === 'safari') {
       attempt('Safari(手动文件)', () => {
-        const buf = fs.readFileSync(info.roots[0])
+        const buf = read.readFile(info.roots[0])
         return parseBinaryCookies(buf)
           .filter((c) => wanted.names.includes(c.name))
           .filter(
@@ -766,31 +805,50 @@ const findCookies = ({ hosts = [], names = [], customDirs = [] } = {}) => {
   }
   for (const source of customRoots) {
     if (stop()) break
-    attempt(source.name, () => readChromium(source, wanted))
+    attempt(source.name, () => read.readChromium(source, wanted))
   }
 
-  // 2) 已知浏览器
+  // 2) 上次命中的浏览器优先（cookieSource 记的是显示名，可能来自自动发现的应用）
+  const preferred = String(preferredBrowser || '').trim().toLowerCase()
+  if (preferred && !stop() && !scanned.some((s) => s.toLowerCase() === preferred)) {
+    const known = CHROMIUM_SOURCES.find((s) => s.name.toLowerCase() === preferred)
+    if (known) attemptKnown(known)
+    else if (preferred === 'firefox') attemptFirefox()
+    else if (preferred === 'safari') attemptSafari()
+  }
+
+  // 3) 已知浏览器（跳过 preferred 已经试过的那个）
   for (const source of CHROMIUM_SOURCES) {
     if (stop()) break
-    const root = sourceRoot(source)
-    if (!root || !exists(root)) continue
-    attempt(source.name, () => readChromium({ root, name: source.name, keychain: source.keychain }, wanted))
+    if (attempted.has(source.name.toLowerCase())) continue
+    attemptKnown(source)
   }
 
-  // 3) 自动发现（只有前面都没命中才会走到这里，避免无谓的全盘扫描）
+  // 4) 自动发现（只有前面都没命中才会走到这里，避免无谓的全盘扫描）
+  //    preferred 是清单外的应用时，先在发现结果里找它，再试其它应用。
   if (!stop()) {
-    for (const root of discoverChromiumRoots()) {
+    const roots = read.discoverChromiumRoots()
+    if (preferred && !scanned.some((s) => s.toLowerCase() === preferred)) {
+      const match = roots.find((root) => displayNameOf(root).toLowerCase() === preferred)
+      if (match) {
+        attempt(displayNameOf(match), () =>
+          read.readChromium({ root: match, name: displayNameOf(match), keychain: guessKeychainServices(displayNameOf(match)) }, wanted),
+        )
+      }
+    }
+    for (const root of roots) {
       if (stop()) break
       const name = displayNameOf(root)
-      attempt(name, () => readChromium({ root, name, keychain: guessKeychainServices(name) }, wanted))
+      if (scanned.some((s) => s.toLowerCase() === name.toLowerCase())) continue
+      attempt(name, () => read.readChromium({ root, name, keychain: guessKeychainServices(name) }, wanted))
     }
   }
 
-  // 4) Firefox
-  if (!stop()) attempt('Firefox', () => readFirefox(wanted))
+  // 5) Firefox
+  if (!attempted.has('firefox')) attemptFirefox()
 
-  // 5) Safari
-  if (IS_MAC && !stop()) attempt('Safari', () => readSafari(wanted))
+  // 6) Safari
+  if (!attempted.has('safari')) attemptSafari()
 
   // 同名 Cookie 可能来自多个浏览器：按 host 精确匹配优先
   cookies.sort((a, b) => {
