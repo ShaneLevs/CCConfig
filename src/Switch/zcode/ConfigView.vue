@@ -14,13 +14,17 @@ import {
   RefreshIcon, EditIcon, AddIcon, DeleteIcon, StarIcon,
 } from "tdesign-icons-vue-next";
 import ApiKeyInput from "../../components/ApiKeyInput.vue";
+import GatewayTakeoverTag from "../../components/GatewayTakeoverTag.vue";
 import ModelLimitsFields from "../../components/ModelLimitsFields.vue";
 import { useFirstProviderExpand } from "../../composables/useFirstProviderExpand";
 import { useModelPresetAutofill } from "../../composables/useModelPresetAutofill";
 import { filterModelOption, toModelAutoCompleteOptions } from "../../utils/modelOptions";
+import { useGatewayTakeover } from "../../composables/useGatewayTakeover";
 import "./styles/ConfigView.css";
 
 const { t } = useI18n();
+// 网关下发的 router 条目可能处于「持续接管」状态：标签只渲染在 router 上
+const { refresh: refreshTakeover, isRouterEntry } = useGatewayTakeover("zcode");
 const { matchedPreset, resetBaseline, apply: applyModelPreset } = useModelPresetAutofill();
 
 // API 协议与认证类型，与服务层 ZCODE_API_TYPES / ZCODE_ACCESS_TYPES 一致
@@ -55,6 +59,7 @@ const formatNumber = (n) => {
 // ==================== 数据加载 ====================
 
 const refresh = () => {
+  refreshTakeover();
   loading.value = true;
   warningMsg.value = "";
   try {
@@ -385,6 +390,7 @@ onMounted(refresh);
               <template #header>
                 <div class="zcode-provider-header-left">
                   <span class="zcode-provider-name">{{ p.name || p.id }}</span>
+                  <GatewayTakeoverTag v-if="isRouterEntry(p.id)" :app="'zcode'" />
                   <Tag size="small" variant="outline">{{ p.apiType }}</Tag>
                   <Tag v-if="defaultKey && defaultKey.providerId === p.id" size="small" theme="warning" variant="light">{{ t("zcode.config.preferredProvider") }}</Tag>
                   <span class="zcode-model-count">{{ t("zcode.config.modelCount", { count: p.models.length }, p.models.length) }}</span>

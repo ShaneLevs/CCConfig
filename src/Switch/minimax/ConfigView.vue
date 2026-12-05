@@ -13,12 +13,16 @@ import {
   RefreshIcon, EditIcon, AddIcon, DeleteIcon, StarIcon,
 } from "tdesign-icons-vue-next";
 import ApiKeyInput from "../../components/ApiKeyInput.vue";
+import GatewayTakeoverTag from "../../components/GatewayTakeoverTag.vue";
 import { useFirstProviderExpand } from "../../composables/useFirstProviderExpand";
 import { useModelPresetAutofill } from "../../composables/useModelPresetAutofill";
 import { filterModelOption, toModelAutoCompleteOptions } from "../../utils/modelOptions";
+import { useGatewayTakeover } from "../../composables/useGatewayTakeover";
 import "./styles/ConfigView.css";
 
 const { t } = useI18n();
+// 网关下发的 router 条目可能处于「持续接管」状态：标签只渲染在 router 上
+const { refresh: refreshTakeover, isRouterEntry } = useGatewayTakeover("minimax");
 const { matchedPreset, resetBaseline, apply: applyModelPreset } = useModelPresetAutofill();
 
 // defaultModel 引用 custom 供应商的前缀，与服务层 CUSTOM_PREFIX 一致
@@ -80,6 +84,7 @@ const formatNumber = (n) => {
 // ==================== 数据加载 ====================
 
 const refresh = () => {
+  refreshTakeover();
   loading.value = true;
   warningMsg.value = "";
   try {
@@ -359,6 +364,7 @@ onMounted(refresh);
               <template #header>
                 <div class="minimax-provider-header-left">
                   <span class="minimax-provider-name">{{ p.name }}</span>
+                  <GatewayTakeoverTag v-if="isRouterEntry(p.id)" :app="'minimax'" />
                   <Tag size="small" variant="outline">{{ p.api }}</Tag>
                   <Tag v-if="p.managed" size="small" theme="primary" variant="light">{{ t("minimax.config.builtinManaged") }}</Tag>
                   <Tag v-else-if="isDefaultProvider(p)" size="small" theme="warning" variant="light">{{ t("minimax.config.hasDefaultModel") }}</Tag>

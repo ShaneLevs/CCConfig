@@ -7,14 +7,18 @@ import {
 } from "tdesign-vue-next";
 import { RefreshIcon, EditIcon, FolderOpen1Icon, AddIcon, DeleteIcon } from "tdesign-icons-vue-next";
 import ApiKeyInput from "../../components/ApiKeyInput.vue";
+import GatewayTakeoverTag from "../../components/GatewayTakeoverTag.vue";
 import DynamicKvEditor from "../../components/DynamicKvEditor.vue";
 import OmpRolesCard from "./components/OmpRolesCard.vue";
 import OmpModelFormDialog from "./components/OmpModelFormDialog.vue";
 import { formatNumber } from "../../utils/format";
 import { useFirstProviderExpand } from "../../composables/useFirstProviderExpand";
+import { useGatewayTakeover } from "../../composables/useGatewayTakeover";
 import "./styles/ConfigView.css";
 
 const { t } = useI18n();
+// 网关下发的 router 条目可能处于「持续接管」状态：标签只渲染在 router 上
+const { refresh: refreshTakeover, isRouterEntry } = useGatewayTakeover("omp");
 
 // ==================== Constants ====================
 
@@ -54,6 +58,7 @@ const modelFormInitial = ref(null);
 // ==================== 数据加载 ====================
 
 const refresh = () => {
+  refreshTakeover();
   loading.value = true;
   warningMsg.value = "";
   try {
@@ -246,6 +251,7 @@ onMounted(refresh);
             <template #header>
               <div class="omp-provider-header-left">
                 <span class="omp-provider-name">{{ prov.name }}</span>
+                <GatewayTakeoverTag v-if="isRouterEntry(prov.name)" :app="'omp'" />
                 <Tag size="small" variant="outline">{{ prov.api || 'openai-completions' }}</Tag>
                 <span class="omp-model-count">{{ t("omp.config.modelCount", { count: prov.models.length }, prov.models.length) }}</span>
               </div>

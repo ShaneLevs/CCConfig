@@ -20,14 +20,18 @@ import {
   RefreshIcon, EditIcon, AddIcon, DeleteIcon, StarIcon, CopyIcon, LockOnIcon,
 } from "tdesign-icons-vue-next";
 import ApiKeyInput from "../../components/ApiKeyInput.vue";
+import GatewayTakeoverTag from "../../components/GatewayTakeoverTag.vue";
 import ModelLimitsFields from "../../components/ModelLimitsFields.vue";
 import DynamicKvEditor from "../../components/DynamicKvEditor.vue";
 import { useFirstProviderExpand } from "../../composables/useFirstProviderExpand";
 import { useModelPresetAutofill } from "../../composables/useModelPresetAutofill";
 import { filterModelOption, toModelAutoCompleteOptions } from "../../utils/modelOptions";
+import { useGatewayTakeover } from "../../composables/useGatewayTakeover";
 import "./styles/ConfigView.css";
 
 const { t } = useI18n();
+// 网关下发的 router 条目可能处于「持续接管」状态：标签只渲染在 router 上
+const { refresh: refreshTakeover, isRouterEntry } = useGatewayTakeover("grok");
 const { matchedPreset, resetBaseline, apply: applyModelPreset } = useModelPresetAutofill();
 
 // 与服务层 GROK_API_BACKENDS 一致：官方只有三种线上协议
@@ -62,6 +66,7 @@ const formatNumber = (n) => {
 // ==================== 数据加载 ====================
 
 const refresh = () => {
+  refreshTakeover();
   loading.value = true;
   warningMsg.value = "";
   try {
@@ -417,6 +422,7 @@ onMounted(refresh);
               <template #header>
                 <div class="grok-provider-header-left">
                   <span class="grok-provider-name">{{ p.name }}</span>
+                  <GatewayTakeoverTag v-if="isRouterEntry(p.name)" :app="'grok'" />
                   <Tag size="small" variant="outline">{{ backendLabel(p.apiBackend) }}</Tag>
                   <span class="grok-model-count">{{ t("grok.config.modelCount", { count: p.modelCount }) }}</span>
                 </div>

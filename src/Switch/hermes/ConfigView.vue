@@ -15,11 +15,15 @@ import {
   RefreshIcon, EditIcon, AddIcon, DeleteIcon, StarIcon, LockOnIcon,
 } from "tdesign-icons-vue-next";
 import ApiKeyInput from "../../components/ApiKeyInput.vue";
+import GatewayTakeoverTag from "../../components/GatewayTakeoverTag.vue";
 import { useFirstProviderExpand } from "../../composables/useFirstProviderExpand";
 import { findModelPreset, getPresetValues } from "../../utils/modelPresets";
+import { useGatewayTakeover } from "../../composables/useGatewayTakeover";
 import "./styles/ConfigView.css";
 
 const { t } = useI18n();
+// 网关下发的 router 条目可能处于「持续接管」状态：标签只渲染在 router 上
+const { refresh: refreshTakeover, isRouterEntry } = useGatewayTakeover("hermes");
 const hermesPresetContext = new WeakMap();
 
 // Hermes 模型行只有模型 ID + 上下文长度：失焦时按预设补齐上下文。
@@ -73,6 +77,7 @@ const formatNumber = (n) => {
 // ==================== 数据加载 ====================
 
 const refresh = () => {
+  refreshTakeover();
   loading.value = true;
   warningMsg.value = "";
   try {
@@ -235,6 +240,7 @@ onMounted(refresh);
               <template #header>
                 <div class="hermes-provider-header-left">
                   <span class="hermes-provider-name">{{ p.name }}</span>
+                  <GatewayTakeoverTag v-if="isRouterEntry(p.name)" :app="'hermes'" />
                   <Tag size="small" variant="outline">{{ p.apiMode }}</Tag>
                   <Tooltip v-if="p.readonly" :content="t('hermes.config.readonlyTooltip')" placement="top">
                     <Tag size="small" theme="default" variant="light"><LockOnIcon size="11px" style="vertical-align: -1px" /> {{ t("hermes.config.managedTag") }}</Tag>

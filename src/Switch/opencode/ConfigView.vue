@@ -24,11 +24,15 @@ import {
   RefreshIcon,
 } from "tdesign-icons-vue-next";
 import OcModelFormDialog from "./components/OcModelFormDialog.vue";
+import GatewayTakeoverTag from "../../components/GatewayTakeoverTag.vue";
 import OcProviderDialog from "./components/OcProviderDialog.vue";
 import { useFirstProviderExpand } from "../../composables/useFirstProviderExpand";
+import { useGatewayTakeover } from "../../composables/useGatewayTakeover";
 import "./styles/ConfigView.css";
 
 const { t } = useI18n();
+// 网关下发的 router 条目可能处于「持续接管」状态：标签只渲染在 router 上
+const { refresh: refreshTakeover, isRouterEntry } = useGatewayTakeover("opencode");
 
 // ==================== Constants ====================
 
@@ -137,6 +141,8 @@ const modelOptionsToKv = (optionsObj, excludeKeys = []) => {
 // ==================== Data Loading ====================
 
 const loadProviders = () => {
+  // 每次重读都与托管记录对账：手动保存 / 删除 router 后标签立刻消失
+  refreshTakeover();
   try {
     providers.value = window.services.getOpencodeProviders();
   } catch (e) {
@@ -553,6 +559,7 @@ onMounted(() => {
           <template #header>
             <div class="oc-provider-header-left">
               <span class="oc-provider-name">{{ provider.id }}</span>
+              <GatewayTakeoverTag v-if="isRouterEntry(provider.id)" :app="'opencode'" />
               <Tag size="small" :theme="getNpmTagTheme(provider.npm)" variant="light">
                 {{ getNpmShortLabel(provider.npm) }}
               </Tag>
