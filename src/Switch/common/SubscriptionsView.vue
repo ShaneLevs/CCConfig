@@ -189,7 +189,7 @@ const removeItem = (item) => {
 
 const dialogVisible = ref(false);
 const editTarget = ref(null); // null = 新增
-const form = ref({ provider: "open-design", label: "", apiKey: "" });
+const form = ref({ provider: "open-design", label: "", apiKey: "", platformToken: "" });
 const providers = ref([]);
 // 上一次自动填入的备注名：只有「空着」或「还是自动名」时才跟着服务商一起改，
 // 用户自己改过的名字不会被切服务商覆盖掉
@@ -200,6 +200,8 @@ const currentProvider = computed(
   () => providers.value.find((p) => p.id === form.value.provider) || null,
 );
 const isApiKeyProvider = computed(() => currentProvider.value?.authKind === "apiKey");
+// 可选的第二条凭证（目前只有 DeepSeek 的 platform.deepseek.com 登录态）
+const hasPlatformTokenField = computed(() => !!currentProvider.value?.optionalPlatformToken);
 // 编辑的是一条「通用配置自动关联」的订阅：Key 不在本机订阅档里，而在通用供应商主数据里
 const editFromCommon = computed(() => editTarget.value?.commonProvider || "");
 const effectiveApiKey = computed(() => (form.value.apiKey || "").trim());
@@ -241,7 +243,7 @@ const openAdd = () => {
   }
   editTarget.value = null;
   const first = providers.value[0]?.id || "open-design";
-  form.value = { provider: first, label: autoLabelOf(first), apiKey: "" };
+  form.value = { provider: first, label: autoLabelOf(first), apiKey: "", platformToken: "" };
   autoLabel.value = form.value.label;
   formDirs.value = [];
   capturedCookie.value = "";
@@ -260,7 +262,7 @@ const openEdit = (item) => {
     return;
   }
   editTarget.value = item;
-  form.value = { provider: item.provider, label: item.label || "", apiKey: "" };
+  form.value = { provider: item.provider, label: item.label || "", apiKey: "", platformToken: "" };
   // 编辑时不动备注名：沿用用户既有的叫法
   autoLabel.value = "";
   formDirs.value = Array.isArray(item.cookieDirs) ? [...item.cookieDirs] : [];
@@ -355,6 +357,9 @@ const openLogin = () => {
 
 const saving = ref(false);
 
+// 平台登录态是可选字段：留空表示沿用已存值
+const effectivePlatformToken = computed(() => (form.value.platformToken || "").trim());
+
 const submit = async () => {
   if (!consentEnabled.value) {
     openConsent();
@@ -373,6 +378,7 @@ const submit = async () => {
           id: editTarget.value.id,
           label: form.value.label,
           apiKey: effectiveApiKey.value || undefined,
+          platformToken: effectivePlatformToken.value || undefined,
         });
         MessagePlugin.success(t("commonApp.subscription.savedToast"));
       } else {
@@ -380,6 +386,7 @@ const submit = async () => {
           provider: form.value.provider,
           label: form.value.label,
           apiKey: effectiveApiKey.value,
+          platformToken: effectivePlatformToken.value || undefined,
         });
         MessagePlugin.success(t("commonApp.subscription.addedToast"));
       }
@@ -459,9 +466,13 @@ const windowName = (key) => {
 };
 
 // 新建时保存按钮是否可用：Cookie 型要有登录态，API Key 型要有 Key
+// （平台登录态是可选字段，不参与判断）
 const canSave = computed(() =>
   isApiKeyProvider.value ? !!effectiveApiKey.value : !!effectiveCookie.value,
 );
+
+// 没有平台登录态时，卡片上的「填写平台登录态」直接打开编辑弹窗定位到该字段
+const openPlatformEdit = (item) => openEdit(item);
 
 // 自动备注名 = 服务名：新建时直接填上，切换服务商跟着变；清空则保存时用账号邮箱兜底
 const autoLabelOf = (id) => providers.value.find((p) => p.id === id)?.label || "";
@@ -555,6 +566,175 @@ const hasCardTags = (item) =>
   !!item.snapshot?.plan ||
   !!item.cookieExpired;
 
+// ==================== 余额型卡片（DeepSeek） ====================
+// 余额、今日、月柱状图、峰谷倒计时。峰谷规则只在 preload（deepseek-schedule.js）一处实现，
+// 这里只按 snapshot.peak 显示，并在到点后重新读列表拿翻转后的结论。
+
+const isBalanceItem = (item) => item.snapshot?.billing === "balance";
+
+// 金额统一两位小数；负数（欠费）用 danger 色标出来
+const moneyText = (value, currency) => {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return "-";
+  const symbol = !currency || currency === "CNY" ? "¥" : `${currency} `;
+  return `${symbol}${n.toFixed(2)}`;
+};
+const isNegativeMoney = (value) => Number(value) < 0;
+
+// 倒计时基准：每 10 秒自增一次，让「x 小时后切换」跟着走
+const clockTick = ref(Date.now());
+let clockTimer = null;
+
+// 到点后重新读列表（同步、便宜、不联网）：服务层用当前时钟重算 peak
+const peakSettled = ref("");
+const checkPeakFlip = () => {
+  for (const item of items.value) {
+    const peak = item.snapshot?.peak;
+    if (!peak || !peak.nextChangeAt) continue;
+    if (Date.now() < peak.nextChangeAt) continue;
+    // 同一条订阅同一轮只补读一次，避免每 10 秒都读
+    const key = `${item.id}:${peak.nextChangeAt}`;
+    if (peakSettled.value === key) continue;
+    peakSettled.value = key;
+    loadSubscriptions();
+    return;
+  }
+};
+
+const peakCountdownText = (peak) => {
+  if (!peak) return "";
+  const ms = Number(peak.nextChangeAt) - clockTick.value;
+  if (!Number.isFinite(ms) || ms <= 60000) return t("commonApp.subscription.peakChangeSoon");
+  const minutes = Math.round(ms / 60000);
+  if (minutes < 60) return t("commonApp.subscription.peakChangeInMinutes", { n: minutes });
+  const hours = Math.round(minutes / 60);
+  if (hours < 48) return t("commonApp.subscription.peakChangeInHours", { n: hours });
+  return t("commonApp.subscription.peakChangeInDays", { n: Math.round(hours / 24) });
+};
+
+// 月度区：当月按需缓存。默认展示当前月（快照里已经带了），翻月才走 fetchSubscriptionMonth。
+const monthCache = ref({}); // `${id}:${year}-${month}` -> { year, month, cost, days } | { error }
+const monthView = ref({}); // id -> { year, month }
+const monthLoading = ref(""); // `${id}:${year}-${month}`
+const monthKeyOf = (id, year, month) => `${id}:${year}-${String(month).padStart(2, "0")}`;
+
+const currentBeijingMonth = () => {
+  // 北京时间与本地时区可能不同（用户在海外）；按月翻页以北京时间为准，与服务层一致
+  const shifted = new Date(Date.now() + 8 * 3600 * 1000);
+  return { year: shifted.getUTCFullYear(), month: shifted.getUTCMonth() + 1 };
+};
+
+const monthStateOf = (item) => {
+  const view = monthView.value[item.id] || currentBeijingMonth();
+  const current = currentBeijingMonth();
+  const isCurrent = view.year === current.year && view.month === current.month;
+  if (isCurrent && item.snapshot?.month) {
+    const snapMonth = item.snapshot.month;
+    return { ...view, isCurrent, data: snapMonth, loading: false, future: false };
+  }
+  const key = monthKeyOf(item.id, view.year, view.month);
+  const cached = monthCache.value[key];
+  const future =
+    view.year > current.year || (view.year === current.year && view.month > current.month);
+  return {
+    ...view,
+    isCurrent,
+    data: cached && !cached.error ? cached : null,
+    error: cached?.error || "",
+    loading: monthLoading.value === key,
+    future,
+    // 本月快照里没有 month（平台请求失败）时不能退化成「¥0.00 / 该月没有用量记录」：
+    // 那是编出来的零，比一句失败提示更误导。只有快照确实带 month 才认为有数据。
+    unavailable: isCurrent && !item.snapshot?.month && !item.snapshot?.platformExpired,
+  };
+};
+
+const monthTitleOf = (state) => {
+  if (state.isCurrent) return t("commonApp.subscription.monthlyTitle");
+  // 标题说「每日消耗」、页脚说「合计」：两处都用 monthTotal 会在同一张卡上重复两遍同一个句子
+  return t("commonApp.subscription.monthTitle", { year: state.year, month: state.month });
+};
+
+// 柱高按当月最大值归一；今天那根高亮（按北京时间的「今天」）
+const currentDayKey = computed(() => {
+  const shifted = new Date(clockTick.value + 8 * 3600 * 1000);
+  const y = shifted.getUTCFullYear();
+  const m = String(shifted.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(shifted.getUTCDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+});
+
+const daysInMonthOf = (year, month) => new Date(Date.UTC(year, month, 0)).getUTCDate();
+
+// 柱状图数据：补齐整月每一天（没花钱的日子留空柱），保证 x 轴等距
+const monthBarsOf = (state) => {
+  const total = daysInMonthOf(state.year, state.month);
+  const map = new Map((state.data?.days || []).map((d) => [d.date, Number(d.cost) || 0]));
+  const max = Math.max(0, ...Array.from(map.values()));
+  const prefix = `${state.year}-${String(state.month).padStart(2, "0")}`;
+  return Array.from({ length: total }, (_, i) => {
+    const date = `${prefix}-${String(i + 1).padStart(2, "0")}`;
+    const cost = map.get(date) || 0;
+    return {
+      date,
+      day: i + 1,
+      cost,
+      isToday: date === currentDayKey.value,
+      height: max > 0 ? Math.max(cost > 0 ? 4 : 0, Math.round((cost / max) * 100)) : 0,
+    };
+  });
+};
+
+const monthTotalOf = (state) => {
+  const direct = Number(state.data?.cost);
+  if (Number.isFinite(direct)) return direct;
+  return (state.data?.days || []).reduce((sum, d) => sum + (Number(d.cost) || 0), 0);
+};
+
+const loadMonth = async (item, year, month) => {
+  const key = monthKeyOf(item.id, year, month);
+  if (monthLoading.value === key) return;
+  const current = currentBeijingMonth();
+  if (year > current.year || (year === current.year && month > current.month)) return;
+  if (monthCache.value[key] && !monthCache.value[key].error) return;
+  monthLoading.value = key;
+  try {
+    const data = await window.services.fetchSubscriptionMonth({ id: item.id, year, month });
+    monthCache.value = { ...monthCache.value, [key]: data || { year, month, cost: 0, days: [] } };
+  } catch (e) {
+    monthCache.value = { ...monthCache.value, [key]: { error: e.code || "http" } };
+    MessagePlugin.error(t(`commonApp.subscription.error.${e.code || "http"}`));
+  } finally {
+    if (monthLoading.value === key) monthLoading.value = "";
+  }
+};
+
+const shiftMonth = (item, delta) => {
+  const view = monthView.value[item.id] || currentBeijingMonth();
+  const base = new Date(Date.UTC(view.year, view.month - 1 + delta, 1));
+  const year = base.getUTCFullYear();
+  const month = base.getUTCMonth() + 1;
+  monthView.value = { ...monthView.value, [item.id]: { year, month } };
+  const current = currentBeijingMonth();
+  const isFuture = year > current.year || (year === current.year && month > current.month);
+  if (!isFuture) loadMonth(item, year, month);
+};
+
+// 进入页面时把「本月」快照之外的月份按需补拉一次（只在用户已经翻过月时发生）
+watch(
+  () => items.value.map((i) => `${i.id}:${i.updatedAt}`).join("|"),
+  () => {
+    for (const item of items.value) {
+      if (!isBalanceItem(item)) continue;
+      const view = monthView.value[item.id];
+      if (!view) continue;
+      const current = currentBeijingMonth();
+      if (view.year === current.year && view.month === current.month) continue;
+      loadMonth(item, view.year, view.month);
+    }
+  },
+);
+
 // ==================== 重新读取数据的时机 ====================
 // 本视图挂在 index.vue 的「已访问标签页」列表里，用 v-if + v-show 保持不销毁：
 // onMounted 只跑一次，之后再回到本页不会重建组件。而托盘弹窗每次展开都会重读并刷新快照，
@@ -604,12 +784,20 @@ onMounted(() => {
   }
   if (!consentAnswered.value) openConsent();
   else if (consentEnabled.value) refreshNow();
+  // 峰谷倒计时每秒走一格（纯本地计算）；到点后重读列表拿 preload 重算的 peak。
+  // 10 秒足够读清「x 小时后切换」，但它同时驱动月柱状图的「今天」高亮，所以用 1 秒更跟手。
+  clockTimer = window.setInterval(() => {
+    clockTick.value = Date.now();
+    checkPeakFlip();
+  }, 1000);
   window.addEventListener("focus", onWindowWake);
   document.addEventListener("visibilitychange", onWindowWake);
   window.addEventListener("ccconfig:subscription-consent-changed", onConsentChanged);
 });
 
 onUnmounted(() => {
+  if (clockTimer) window.clearInterval(clockTimer);
+  clockTimer = null;
   window.removeEventListener("focus", onWindowWake);
   document.removeEventListener("visibilitychange", onWindowWake);
   window.removeEventListener("ccconfig:subscription-consent-changed", onConsentChanged);
@@ -716,7 +904,124 @@ onUnmounted(() => {
           </span>
         </div>
 
-        <div v-if="item.snapshot?.windows?.length" class="subs-windows">
+        <!-- 余额型（DeepSeek）：余额 / 今日消耗 / 峰谷时段 + 月度柱状图 -->
+        <template v-if="isBalanceItem(item)">
+          <div class="subs-stats">
+            <div class="subs-stat">
+              <span class="subs-stat-label">{{ t('commonApp.subscription.billingBalance') }}</span>
+              <span
+                class="subs-stat-value"
+                :class="{ 'is-negative': isNegativeMoney(item.snapshot.balance?.total) }"
+              >{{ moneyText(item.snapshot.balance?.total, item.snapshot.balance?.currency) }}</span>
+            </div>
+            <div class="subs-stat">
+              <span class="subs-stat-label">{{ t('commonApp.subscription.billingToday') }}</span>
+              <span v-if="item.snapshot.today" class="subs-stat-value">
+                {{ moneyText(item.snapshot.today.cost, item.snapshot.balance?.currency) }}
+              </span>
+              <span v-else class="subs-stat-value is-muted">—</span>
+            </div>
+            <div class="subs-stat">
+              <span class="subs-stat-label">{{ t('commonApp.subscription.billingPeakPeriod') }}</span>
+              <span
+                v-if="item.snapshot.peak"
+                class="subs-stat-value"
+                :class="item.snapshot.peak.isPeak ? 'is-peak' : 'is-offpeak'"
+              >
+                {{ item.snapshot.peak.isPeak
+                  ? t('commonApp.subscription.peak')
+                  : t('commonApp.subscription.offPeak') }}
+              </span>
+              <span v-else class="subs-stat-value is-muted">—</span>
+              <span v-if="item.snapshot.peak" class="subs-stat-foot">
+                {{ peakCountdownText(item.snapshot.peak) }}
+              </span>
+            </div>
+          </div>
+
+          <div v-if="item.snapshot.peakWarningYear" class="subs-warn-block">
+            {{ t('commonApp.subscription.peakScheduleWarning', { year: item.snapshot.peakWarningYear }) }}
+          </div>
+
+          <button
+            v-if="item.snapshot.platformExpired"
+            type="button"
+            class="subs-warn-block is-clickable"
+            @click="openPlatformEdit(item)"
+          >
+            {{ t('commonApp.subscription.platformExpiredWarn') }}
+          </button>
+          <div v-else-if="item.snapshot.platformError === 'platform_blocked'" class="subs-warn-block">
+            {{ t('commonApp.subscription.platformBlockedWarn') }}
+          </div>
+
+          <!-- 没有平台登录态：今日与月度区给出引导，不显示假数字 -->
+          <div v-if="!item.hasPlatformToken && !item.snapshot.platformExpired" class="subs-platform-guide">
+            <div class="subs-platform-guide-title">{{ t('commonApp.subscription.platformMissing') }}</div>
+            <div class="subs-platform-guide-hint">{{ t('commonApp.subscription.platformMissingHint') }}</div>
+            <Button size="small" theme="primary" variant="outline" @click="openPlatformEdit(item)">
+              {{ t('commonApp.subscription.platformFill') }}
+            </Button>
+          </div>
+
+          <!-- 登录态过期时不画月度区：那一块只会是 0，等于假数据 -->
+          <div v-else-if="!item.snapshot.platformExpired" class="subs-month" :class="{ 'is-loading': monthStateOf(item).loading }">
+            <div class="subs-month-head">
+              <span class="subs-month-title">{{ monthTitleOf(monthStateOf(item)) }}</span>
+              <span class="subs-month-nav">
+                <Button size="small" variant="text" :title="t('commonApp.subscription.monthPrev')" @click="shiftMonth(item, -1)">
+                  ‹
+                </Button>
+                <Button
+                  size="small"
+                  variant="text"
+                  :title="t('commonApp.subscription.monthNext')"
+                  :disabled="monthStateOf(item).isCurrent"
+                  @click="shiftMonth(item, 1)"
+                >
+                  ›
+                </Button>
+              </span>
+            </div>
+            <div v-if="monthStateOf(item).future" class="subs-month-empty">
+              {{ t('commonApp.subscription.monthlyFuture') }}
+            </div>
+            <div v-else-if="monthStateOf(item).loading" class="subs-month-empty">
+              <Loading size="14px" />
+              <span>{{ t('commonApp.subscription.monthlyLoading', { year: monthStateOf(item).year, month: monthStateOf(item).month }) }}</span>
+            </div>
+            <div v-else-if="monthStateOf(item).unavailable" class="subs-month-empty is-error">
+              {{ t('commonApp.subscription.monthlyUnavailable') }}
+            </div>
+            <div v-else-if="monthStateOf(item).error" class="subs-month-empty is-error">
+              {{ t(`commonApp.subscription.error.${monthStateOf(item).error}`) }}
+            </div>
+            <template v-else>
+              <div class="subs-bars" role="img" :aria-label="monthTitleOf(monthStateOf(item))">
+                <span
+                  v-for="bar in monthBarsOf(monthStateOf(item))"
+                  :key="bar.date"
+                  class="subs-bar-col"
+                  :class="{ 'is-today': bar.isToday }"
+                  :title="`${bar.date} ${moneyText(bar.cost, item.snapshot.balance?.currency)}`"
+                >
+                  <span class="subs-bar-fill" :style="{ height: `${bar.height}%` }" />
+                </span>
+              </div>
+              <div class="subs-month-foot">
+                <span>{{ monthStateOf(item).isCurrent
+                  ? t('commonApp.subscription.monthlyTotal')
+                  : t('commonApp.subscription.monthTotal', { year: monthStateOf(item).year, month: monthStateOf(item).month }) }}</span>
+                <span class="subs-month-sum">{{ moneyText(monthTotalOf(monthStateOf(item)), item.snapshot.balance?.currency) }}</span>
+              </div>
+              <div v-if="!monthStateOf(item).data?.days?.length" class="subs-month-empty">
+                {{ t('commonApp.subscription.monthlyNoData') }}
+              </div>
+            </template>
+          </div>
+        </template>
+
+        <div v-else-if="item.snapshot?.windows?.length" class="subs-windows">
           <div v-for="w in item.snapshot.windows" :key="w.key" class="subs-window">
             <div class="subs-window-head">
               <span class="subs-window-name">{{ windowName(w.key) }}</span>
@@ -811,7 +1116,40 @@ onUnmounted(() => {
           </div>
         </div>
 
-        <div v-else class="subs-form-item">
+        <!-- 平台登录态（可选）：DeepSeek 的今日/月度用量只认网页登录态，与 API Key 分开存 -->
+        <div v-if="isApiKeyProvider && hasPlatformTokenField" class="subs-form-item">
+          <label class="subs-form-label">{{ t('commonApp.subscription.platformToken') }}</label>
+          <div class="subs-login-box">
+            <div v-if="editTarget?.hasPlatformToken && !effectivePlatformToken" class="subs-login-line is-ok">
+              <CheckCircleFilledIcon />
+              <span>{{ t('commonApp.subscription.platformTokenStored') }}</span>
+            </div>
+            <div v-else-if="effectivePlatformToken" class="subs-login-line is-ok">
+              <CheckCircleFilledIcon />
+              <span>{{ t('commonApp.subscription.platformTokenFilled') }}</span>
+            </div>
+            <div v-else class="subs-login-line is-miss">
+              <LinkIcon />
+              <span>{{ t('commonApp.subscription.platformTokenMissing') }}</span>
+            </div>
+            <Input
+              v-model="form.platformToken"
+              type="password"
+              autocomplete="off"
+              :placeholder="t('commonApp.subscription.platformTokenPlaceholder')"
+            />
+            <div class="subs-login-actions">
+              <Button size="small" variant="outline" @click="openLogin">
+                <template #icon><LinkIcon /></template> {{ t('commonApp.subscription.platformTokenHowto') }}
+              </Button>
+            </div>
+            <div class="subs-login-hint">{{ t('commonApp.subscription.platformTokenHint') }}</div>
+          </div>
+        </div>
+
+        <!-- 不能写成 v-else：平台登录态块插在 API Key 块与它之间，v-else 会配到新块上，
+             API Key 型（OpenCode Go / Command Code）编辑时就会同时冒出浏览器 Cookie 登录态。 -->
+        <div v-if="!isApiKeyProvider" class="subs-form-item">
           <label class="subs-form-label">{{ t('commonApp.subscription.loginState') }}</label>
           <div class="subs-login-box">
             <div v-if="captureState === 'reading'" class="subs-login-line">

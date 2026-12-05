@@ -67,7 +67,12 @@
       "usageRefreshing": "统计中…",
       "usageShare": "占当天 {percent}",
       "saveFailed": "保存失败，请重试",
-      "chartOther": "其他"
+      "chartOther": "其他",
+      "subBalance": "余额 {amount}",
+      "subToday": "今日 {amount}",
+      "subPeak": "峰价",
+      "subOffPeak": "谷价",
+      "subPlatformMissing": "未接入平台用量"
     },
     "guide": {
       "title": "AgentDeck · 需要 Node.js",

@@ -1340,6 +1340,19 @@
     color: var(--muted);
   }
   .sub-note.sub-error { color: var(--bad); }
+  /* 余额型订阅（DeepSeek）：三行文字，不画进度条 */
+  .sub-lines {
+    margin-top: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    font-size: 11.5px;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .sub-line { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sub-line .sub-peak { color: var(--warn); }
+  .sub-line .sub-offpeak { color: var(--good); }
   .meter { margin-top: 9px; }
   .meter-head {
     display: flex;
@@ -2695,7 +2708,20 @@
         ? '<div class="sub-email">' + esc(sub.email) + '</div>'
         : ''
       let body = ''
-      if (sub && sub.state === 'ok' && Array.isArray(sub.windows) && sub.windows.length) {
+      if (sub && sub.billing === 'balance') {
+        // 余额型：三行文字（余额 / 今日 / 峰谷）。没有平台登录态时只剩余额与时段两行，不显示假数字
+        const money = (entry) => {
+          if (!entry || typeof entry.amount !== 'number') return ''
+          return (entry.currency === 'CNY' ? '¥' : entry.currency + ' ') + entry.amount.toFixed(2)
+        }
+        const peakText = sub.peak && sub.peak.isPeak ? t('subPeak') : t('subOffPeak')
+        const rows = []
+        if (sub.balance) rows.push(esc(t('subBalance', { amount: money(sub.balance) })))
+        if (sub.today) rows.push(esc(t('subToday', { amount: money(sub.today) })))
+        else if (sub.balance) rows.push(esc(t('subPlatformMissing')))
+        rows.push('<span class="' + (sub.peak && sub.peak.isPeak ? 'sub-peak' : 'sub-offpeak') + '">' + esc(peakText) + '</span>')
+        body = '<div class="sub-lines">' + rows.map((row) => '<div class="sub-line">' + row + '</div>').join('') + '</div>'
+      } else if (sub && sub.state === 'ok' && Array.isArray(sub.windows) && sub.windows.length) {
         body = sub.windows.map((w) => {
           const percent = clampPct(w.percent)
           return (

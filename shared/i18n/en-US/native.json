@@ -67,7 +67,12 @@
       "usageRefreshing": "Updating…",
       "usageShare": "{percent} of the day",
       "saveFailed": "Save failed, try again",
-      "chartOther": "Other"
+      "chartOther": "Other",
+      "subBalance": "Balance {amount}",
+      "subToday": "Today {amount}",
+      "subPeak": "Peak",
+      "subOffPeak": "Off-peak",
+      "subPlatformMissing": "Platform usage not connected"
     },
     "guide": {
       "title": "AgentDeck · Node.js required",
