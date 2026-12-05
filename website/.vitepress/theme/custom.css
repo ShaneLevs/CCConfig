@@ -17,7 +17,6 @@
   --ad-surface-sunken: #f5f5f7;
   --ad-line: #d8d8dc;
   --ad-line-strong: #b4b4bb;
-  --ad-hover: #f5f5f7;
   --ad-accent: #1a5ce0;
   --ad-font-mono: 'SF Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono',
     monospace;
@@ -49,7 +48,6 @@
   --ad-surface-sunken: #131316;
   --ad-line: #34343a;
   --ad-line-strong: #4a4a52;
-  --ad-hover: #202027;
   --ad-accent: #7aa7ff;
 
   --vp-c-brand-1: #7aa7ff;
@@ -151,4 +149,20 @@
   .ad-btn {
     transition: none;
   }
+}
+
+/* 首屏环形图标飞向「支持的应用」时，静态副本让位给浮层（AgentFlight.vue） */
+.ad-landing.is-agent-flight .ad-hero__icons {
+  visibility: hidden;
+}
+
+/* 网格里只留底框，图标由浮层画在同一个位置；用 opacity 保住图片的 alt */
+.ad-landing.is-agent-flight .ad-agent__tile img {
+  opacity: 0;
+}
+
+/* 飞行的图标从各段落标题下方穿过，不压住标题文字 */
+.ad-landing .ad-head {
+  position: relative;
+  z-index: 26;
 }

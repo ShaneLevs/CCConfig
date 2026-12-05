@@ -4,12 +4,13 @@
  * 顶部导航由 VitePress 默认主题提供，这里只接管从导航栏到页脚之间的全部内容。
  * 文案按语言取 content.js 里的一套，中英文共用同一套版式。
  *
- * 版式取产品的材料做结构：能力清单按「真实路径 / 端点」成行排布，
- * 路径用等宽字体，这是本页唯一的图形化装饰；其余部分靠留白与发丝线分隔。
+ * 首屏环形图标与「支持的应用」一行由 AgentFlight 接管：滚动时同一批图标
+ * 从盘面飞到网格里，所以网格图片在联动期间隐藏，只留底框与名称。
  */
 import { computed } from 'vue'
 import { useData, withBase } from 'vitepress'
 import HeroStage from './HeroStage.vue'
+import AgentFlight from './components/AgentFlight.vue'
 import GlyphIcon from './components/GlyphIcon.vue'
 import { agents, landingContent } from './content.js'
 
@@ -21,36 +22,16 @@ const asset = (path) => withBase('/' + path)
 <template>
   <div class="ad-landing">
     <HeroStage />
+    <AgentFlight />
 
-    <section class="ad-section" aria-labelledby="ad-manifest-title">
-      <header class="ad-head">
-        <p class="ad-eyebrow">{{ content.sections.manifest.eyebrow }}</p>
-        <h2 id="ad-manifest-title" class="ad-head__title">{{ content.sections.manifest.title }}</h2>
-        <p class="ad-head__lead">{{ content.sections.manifest.lead }}</p>
-      </header>
-
-      <ul class="ad-manifest">
-        <li v-for="row in content.manifest.rows" :key="row.id" class="ad-manifest__item">
-          <a class="ad-row" :href="withBase(row.href)">
-            <span class="ad-row__name">{{ row.name }}</span>
-            <code class="ad-row__path">{{ row.mono }}</code>
-            <span class="ad-row__desc">{{ row.desc }}</span>
-            <span class="ad-row__arrow" aria-hidden="true">
-              <GlyphIcon name="arrow" :size="16" />
-            </span>
-          </a>
-        </li>
-      </ul>
-    </section>
-
-    <section class="ad-section ad-section--rule" aria-labelledby="ad-agents-title">
+    <section class="ad-section" aria-labelledby="ad-agents-title">
       <header class="ad-head">
         <p class="ad-eyebrow">{{ content.sections.agents.eyebrow }}</p>
         <h2 id="ad-agents-title" class="ad-head__title">{{ content.sections.agents.title }}</h2>
         <p class="ad-head__lead">{{ content.sections.agents.lead }}</p>
       </header>
 
-      <ul class="ad-agents">
+      <ul class="ad-agents" data-agent-grid>
         <li v-for="agent in agents" :key="agent.id" class="ad-agent">
           <span class="ad-agent__tile" :class="{ 'is-round': agent.round }">
             <img :src="asset(agent.icon)" :alt="agent.name" loading="lazy" decoding="async" />
@@ -222,70 +203,6 @@ const asset = (path) => withBase('/' + path)
   font-size: 15.5px;
   line-height: 1.7;
   color: var(--ad-text-2);
-}
-
-/* ---------- 能力清单：本页的签名结构 ---------- */
-.ad-manifest {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  border-top: 1px solid var(--ad-line);
-}
-
-.ad-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.25fr) minmax(0, 2fr) 24px;
-  align-items: baseline;
-  gap: 4px 28px;
-  padding: 20px 8px 20px 4px;
-  border-bottom: 1px solid var(--ad-line);
-  color: inherit;
-  text-decoration: none;
-  transition: background-color 140ms ease;
-}
-
-.ad-row:hover {
-  background: var(--ad-hover);
-}
-
-.ad-row__name {
-  font-size: 15.5px;
-  font-weight: 600;
-  color: var(--ad-text-1);
-}
-
-.ad-row__path {
-  font-family: var(--ad-font-mono);
-  font-size: 13px;
-  line-height: 1.5;
-  color: var(--ad-accent);
-  word-break: break-word;
-}
-
-.ad-row__desc {
-  font-size: 13.5px;
-  line-height: 1.65;
-  color: var(--ad-text-2);
-}
-
-.ad-row__arrow {
-  align-self: center;
-  color: var(--ad-text-3);
-  opacity: 0;
-  transform: translateX(-4px);
-  transition: opacity 140ms ease, transform 140ms ease;
-}
-
-.ad-row:hover .ad-row__arrow,
-.ad-row:focus-visible .ad-row__arrow {
-  opacity: 1;
-  transform: none;
-}
-
-.ad-row:focus-visible {
-  outline: 2px solid var(--ad-accent);
-  outline-offset: -2px;
-  background: var(--ad-hover);
 }
 
 /* ---------- 应用 ---------- */
@@ -578,26 +495,6 @@ const asset = (path) => withBase('/' + path)
     grid-template-columns: repeat(8, minmax(0, 1fr));
     gap: 12px 8px;
   }
-
-  .ad-row {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr) 24px;
-    gap: 6px 20px;
-  }
-
-  .ad-row__path {
-    grid-row: 1;
-    grid-column: 2;
-    text-align: right;
-  }
-
-  .ad-row__desc {
-    grid-column: 1 / span 2;
-  }
-
-  .ad-row__arrow {
-    grid-row: 1;
-    grid-column: 3;
-  }
 }
 
 @media (max-width: 860px) {
@@ -630,25 +527,6 @@ const asset = (path) => withBase('/' + path)
 @media (max-width: 600px) {
   .ad-agents {
     grid-template-columns: repeat(5, minmax(0, 1fr));
-  }
-
-  .ad-row {
-    grid-template-columns: minmax(0, 1fr) 20px;
-    padding: 16px 4px;
-  }
-
-  .ad-row__path,
-  .ad-row__desc {
-    grid-column: 1;
-    grid-row: auto;
-    text-align: left;
-  }
-
-  .ad-row__arrow {
-    grid-row: 1;
-    grid-column: 2;
-    opacity: 1;
-    transform: none;
   }
 
   .ad-footer__inner {

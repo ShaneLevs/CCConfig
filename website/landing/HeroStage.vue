@@ -181,6 +181,7 @@ const asset = (path) => withBase('/' + path)
     <div
       ref="stage"
       class="ad-hero__stage"
+      data-agent-stage
       :style="stageStyle"
       role="img"
       :aria-label="`${content.hero.ringLabel}: ${agents.map((a) => a.name).join(content.hero.listSeparator)}`"

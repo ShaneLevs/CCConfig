@@ -4,9 +4,6 @@
  * `agents` 是共享数据：品牌名、图标与语言无关。
  * 其余文案按语言分组，组件通过 `useData().lang` 选一套。
  * 图标路径不带 base，由调用方用 withBase 拼接。
- *
- * `manifest.rows` 的 `mono` 列写的是该能力真正动到的东西（文件、端点、目录），
- * 这是本页唯一的「产品材料」：换任何别的产品都不成立，所以保留等宽显示。
  */
 
 export const agents = [
@@ -48,11 +45,6 @@ const zh = {
     listSeparator: '、',
   },
   sections: {
-    manifest: {
-      eyebrow: '功能',
-      title: '每个功能改的是哪个文件',
-      lead: '只改认识的键，其余原样写回。',
-    },
     agents: {
       eyebrow: '支持的应用',
       title: '十五个 AI 编程 CLI',
@@ -72,52 +64,6 @@ const zh = {
       title: '选一个装上',
       lead: '桌面版从 Releases 下载；uTools 版在插件商店搜索 AgentDeck。',
     },
-  },
-  manifest: {
-    rows: [
-      {
-        id: 'providers',
-        name: '供应商与模型',
-        mono: '~/.codex/config.toml',
-        desc: '四类协议，Key 加密保存。改完可以下发到多个应用。',
-        href: '/docs/providers',
-      },
-      {
-        id: 'gateway',
-        name: '本地网关',
-        mono: '127.0.0.1:17877',
-        desc: '同时收 Anthropic 和 OpenAI 两种请求，跨协议自动转换，流式照常。',
-        href: '/docs/gateway',
-      },
-      {
-        id: 'mcp',
-        name: 'MCP 服务器',
-        mono: '~/.claude.json',
-        desc: '每个应用单独配置，存好之后可以拉一次工具清单确认连得上。',
-        href: '/docs/mcp',
-      },
-      {
-        id: 'skills',
-        name: 'Skill 与插件',
-        mono: '~/.agents/skills',
-        desc: '从三个来源安装。禁用时把目录挪进同级的 .disabled，文件不动。',
-        href: '/docs/skills',
-      },
-      {
-        id: 'usage',
-        name: '使用统计',
-        mono: '~/.codex/sessions',
-        desc: '读各应用自己记的会话日志，算 Token 用量，不需要额外上报。',
-        href: '/docs/usage',
-      },
-      {
-        id: 'subscription',
-        name: '订阅用量',
-        mono: '5 小时 / 周 / 月',
-        desc: '三家服务的额度与重置时间。已经配好的供应商会自动关联。',
-        href: '/docs/usage',
-      },
-    ],
   },
   agentsFooter: { label: '完整对照表', href: '/docs/agents' },
   shapes: [
@@ -197,11 +143,6 @@ const en = {
     listSeparator: ', ',
   },
   sections: {
-    manifest: {
-      eyebrow: 'Features',
-      title: 'Each feature, and where it lands',
-      lead: 'Only known keys are changed; everything else is written back as it was.',
-    },
     agents: {
       eyebrow: 'Supported apps',
       title: 'Fifteen AI coding CLIs',
@@ -221,51 +162,6 @@ const en = {
       title: 'Pick one and install it',
       lead: 'Get the desktop app from Releases, or search for AgentDeck in the uTools plugin store.',
     },
-  },
-  manifest: {
-    rows: [
-      {
-        id: 'providers',
-        name: 'Providers and models',
-        mono: '~/.codex/config.toml',
-        desc: 'Four protocols with encrypted keys. Push the result to several apps at once.',        href: '/en/docs/providers',
-      },
-      {
-        id: 'gateway',
-        name: 'Local gateway',
-        mono: '127.0.0.1:17877',
-        desc: 'Accepts Anthropic and OpenAI requests, converts between them, streaming included.',
-        href: '/en/docs/gateway',
-      },
-      {
-        id: 'mcp',
-        name: 'MCP servers',
-        mono: '~/.claude.json',
-        desc: 'Configured per app. Pull the tool list once to confirm the server answers.',
-        href: '/en/docs/mcp',
-      },
-      {
-        id: 'skills',
-        name: 'Skills and plugins',
-        mono: '~/.agents/skills',
-        desc: 'Install from three sources. Disabling moves the folder into a sibling .disabled, files untouched.',
-        href: '/en/docs/skills',
-      },
-      {
-        id: 'usage',
-        name: 'Usage',
-        mono: '~/.codex/sessions',
-        desc: 'Counts tokens from the session logs each app already keeps. Nothing extra is reported.',
-        href: '/en/docs/usage',
-      },
-      {
-        id: 'subscription',
-        name: 'Subscription quota',
-        mono: '5-hour / weekly / monthly',
-        desc: 'Remaining quota and reset time for three services. Providers you already set up link automatically.',
-        href: '/en/docs/usage',
-      },
-    ],
   },
   agentsFooter: { label: 'Full capability table', href: '/en/docs/agents' },
   shapes: [
