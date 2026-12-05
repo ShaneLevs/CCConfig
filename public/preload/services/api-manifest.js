@@ -568,6 +568,8 @@ module.exports = {
     "setAutoRouteEnabled",
     "getAutoRouteStatus",
     "dispatchAutoRoute",
+    "getAutoRouteTakeover",
+    "releaseAutoRouteTakeover",
   ],
 
   subscriptions: [

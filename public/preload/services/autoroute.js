@@ -39,7 +39,13 @@ const runtimeKey = () => (globalThis.__CCCONFIG_DESKTOP__ === true ? "desktop" :
 const getDocId = () => `ccconfig_autoroute_config_${db.getNativeId()}_${runtimeKey()}`;
 const getLegacyMachineDocId = () => `ccconfig_autoroute_config_${db.getNativeId()}`;
 
-const DEFAULT_CONFIG = { enabled: false, port: 17877, key: "", selection: [], mode: "direct", mappings: [], mappingSeeded: false, rewriteModel: true };
+const DEFAULT_CONFIG = { enabled: false, port: 17877, key: "", selection: [], mode: "direct", mappings: [], mappingSeeded: false, rewriteModel: true, takeover: {} };
+// 网关「持续接管」记录的合法 agent id（下发与校验共用；dispatch.js 从这里取，避免反向 require 成环）。
+// 记录形如 { [app]: { fingerprint, at, state: 'ok' | 'error', error, models } }。
+const TAKEOVER_APP_IDS = [
+  "claude", "opencode", "pi", "omp", "reasonix", "codex", "kimi", "minimax", "qoder",
+  "zcode", "hermes", "dsh", "grok", "cline", "commandcode",
+];
 const MAX_MAPPINGS = 10; // 模型映射上限：固定模型名写给 agent，换上游只需在此改映射
 const MAX_MODELS_PER_MAPPING = 3; // 一个映射名最多关联 3 个模型：主用 + 最多两个备选/轮换
 // 多模型调配策略：first 只用第一个；failover 按顺序失败切换；random 每次随机一个；round-robin 依次轮换
@@ -138,7 +144,29 @@ const sanitizeConfig = (config) => {
   // 映射模式把响应里的 model 改写成映射名（见 autoroute-convert/model-alias.js），默认开；
   // 只有显式关掉才停用，旧配置缺字段即视为开（用户要的正是「统计显示映射名」这个行为）
   config.rewriteModel = config.rewriteModel !== false;
+  config.takeover = sanitizeTakeover(config.takeover);
   return config;
+};
+
+// 托管记录：只保留已知 app id，字段类型收敛；旧配置缺该字段时视为空表。
+// 不校验 fingerprint 是否有效（那是 dispatch.js 校验时的职责），这里只管结构。
+const sanitizeTakeover = (raw) => {
+  const out = {};
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+  for (const app of TAKEOVER_APP_IDS) {
+    const entry = raw[app];
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
+    const at = Number(entry.at);
+    const models = Number(entry.models);
+    out[app] = {
+      fingerprint: typeof entry.fingerprint === "string" ? entry.fingerprint : "",
+      at: Number.isFinite(at) && at > 0 ? at : 0,
+      state: entry.state === "error" ? "error" : "ok",
+      error: typeof entry.error === "string" ? entry.error : "",
+      models: Number.isFinite(models) && models > 0 ? Math.floor(models) : 0,
+    };
+  }
+  return out;
 };
 
 const persistConfig = (config) => {
@@ -1378,4 +1406,5 @@ module.exports = {
   startAutoRouteIfEnabled,
   setAutoRouteEnabled,
   getAutoRouteStatus,
+  TAKEOVER_APP_IDS,
 };

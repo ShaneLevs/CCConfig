@@ -22,6 +22,8 @@
 // Claude 特殊：下发写入 uTools DB 保存配置（一个 provider 一份，Claude 配置页可见），不直接改 settings.json
 const db = require('./db')
 const crypto = require('./crypto')
+// 指纹用 Node 自带哈希（./crypto 是 API Key 加解密，不提供摘要算法）
+const nodeCrypto = require('node:crypto')
 const claudeConfig = require('./config')
 const opencode = require('./opencode')
 const pi = require('./pi')
@@ -1041,6 +1043,9 @@ const cleanupLegacyAutoRoute = (app) => {
 //   clear  删除 router 条目与其全部模型。**不依赖 delete* 的「在用」守卫**：生效中的供应商
 //          本来就删不掉，直接按文件结构清理
 //   after  恢复生效状态 / 默认模型 / 停用开关。applied = 本次成功写入的模型 ID（按下发顺序）
+//   snapshot 读出 router 条目的真实状态（连接信息 + 协议 + 模型清单，含 key），用于「持续接管」
+//          的手动编辑判定：下发成功后用它算指纹，之后任何来源的改动都会让比对失配。
+//          只含受管字段，默认模型 / 启用状态等继承项不进快照（换默认模型不算手动编辑）。
 const AUTOROUTE_ACTIVE_CLAUDE_DOC = 'ccconfig_active_config_id'
 const claudeRouterDocId = () => DISPATCH_DB_PREFIX + AUTOROUTE_PROVIDER_NAME
 const pickAppliedModel = (prior, applied) => (prior && applied.includes(prior.model) ? prior.model : applied[0])
@@ -1113,6 +1118,22 @@ const AUTOROUTE_REBUILD = {
       }
       if (prior.active) syncClaudeRouterEnv(doc)
     },
+    // key 在库里是密文（AES-CBC 每次加密 IV 不同），不能先算明文指纹：
+    // 这里读的是落库后的真实密文，解密后参与比较，加密不确定性因此被消掉。
+    // 槽位值排序比较：在已下发模型之间换默认模型会互换槽位，不算手动编辑
+    snapshot() {
+      let doc = null
+      try { doc = db.get(claudeRouterDocId()) } catch (e) { return null }
+      if (!doc) return null
+      const slots = CLAUDE_MODEL_SLOTS.map((slot) => String(doc[slot] || '')).filter(Boolean).sort()
+      return {
+        baseUrl: String(doc.baseUrl || ''),
+        api: 'anthropic-messages',
+        key: crypto.decrypt(doc.key || ''),
+        authVar: doc.authVar === 'ANTHROPIC_API_KEY' ? 'ANTHROPIC_API_KEY' : 'ANTHROPIC_AUTH_TOKEN',
+        models: slots,
+      }
+    },
   },
 
   // OpenCode：provider[id] + 顶层 model（"<id>/<model>" 即当前生效模型）
@@ -1137,6 +1158,18 @@ const AUTOROUTE_REBUILD = {
       current.model = `${AUTOROUTE_PROVIDER_NAME}/${pickAppliedModel(prior, applied)}`
       opencode.writeOpencodeConfig(current)
     },
+    snapshot() {
+      const current = opencode.readOpencodeConfig()
+      const prev = current.provider && current.provider[AUTOROUTE_PROVIDER_NAME]
+      if (!prev) return null
+      const options = prev.options && typeof prev.options === 'object' ? prev.options : {}
+      return {
+        baseUrl: String(options.baseURL || ''),
+        api: String(prev.npm || ''),
+        key: String(options.apiKey || ''),
+        models: Object.keys(prev.models && typeof prev.models === 'object' ? prev.models : {}),
+      }
+    },
   },
 
   // Pi：models.json providers[name] + settings.json defaultProvider/defaultModel
@@ -1160,6 +1193,17 @@ const AUTOROUTE_REBUILD = {
       settings.defaultProvider = AUTOROUTE_PROVIDER_NAME
       settings.defaultModel = pickAppliedModel(prior, applied)
       pi.writePiSettings(settings)
+    },
+    snapshot() {
+      const models = pi.readPiModels()
+      const prev = models.providers && models.providers[AUTOROUTE_PROVIDER_NAME]
+      if (!prev) return null
+      return {
+        baseUrl: String(prev.baseUrl || ''),
+        api: String(prev.api || ''),
+        key: String(prev.apiKey || ''),
+        models: listOf(prev.models).map((m) => String((m && m.id) || '')),
+      }
     },
   },
 
@@ -1194,6 +1238,17 @@ const AUTOROUTE_REBUILD = {
       }
       if (touched) omp.writeOmpModelRoles(roles)
     },
+    snapshot() {
+      const models = omp.readOmpModels()
+      const prev = models.providers && models.providers[AUTOROUTE_PROVIDER_NAME]
+      if (!prev) return null
+      return {
+        baseUrl: String(prev.baseUrl || ''),
+        api: String(prev.api || ''),
+        key: String(prev.apiKey || ''),
+        models: listOf(prev.models).map((m) => String((m && m.id) || '')),
+      }
+    },
   },
 
   // Reasonix：config.toml providers[] + 顶层 default_model（"<name>/<model>"）
@@ -1218,6 +1273,19 @@ const AUTOROUTE_REBUILD = {
       const doc = reasonix.readReasonixConfig()
       doc.default_model = `${AUTOROUTE_PROVIDER_NAME}/${pickAppliedModel(prior, applied)}`
       reasonix.writeReasonixConfig(doc)
+    },
+    snapshot() {
+      const doc = reasonix.readReasonixConfig()
+      const prev = listOf(doc.providers).find((p) => p && p.name === AUTOROUTE_PROVIDER_NAME)
+      if (!prev) return null
+      // key 不进 provider 条目，而是写在 .env 的 api_key_env 变量里
+      const envName = String(prev.api_key_env || '')
+      return {
+        baseUrl: String(prev.base_url || prev.request_url || ''),
+        api: String(prev.kind || ''),
+        key: reasonix.getReasonixApiKey(envName),
+        models: listOf(prev.models).map((m) => String(m)),
+      }
     },
   },
 
@@ -1246,6 +1314,20 @@ const AUTOROUTE_REBUILD = {
     after(prior, applied) {
       if (!prior.active || !applied.length) return
       codex.setCodexDefaultModel(AUTOROUTE_PROVIDER_NAME, pickAppliedModel(prior, applied))
+    },
+    snapshot() {
+      const doc = codex.readCodexConfig()
+      const tables = doc.model_providers && typeof doc.model_providers === 'object' ? doc.model_providers : {}
+      const prev = tables[AUTOROUTE_PROVIDER_NAME]
+      if (!prev || typeof prev !== 'object') return null
+      // 模型清单存在 uTools DB 的 provider_models 档里，配置文件只放连接信息
+      const models = codex.getCodexProviderModels(AUTOROUTE_PROVIDER_NAME)
+      return {
+        baseUrl: String(prev.base_url || ''),
+        api: String(prev.wire_api || 'responses'),
+        key: String(prev.experimental_bearer_token || ''),
+        models: listOf(models).map((m) => String(m)),
+      }
     },
   },
 
@@ -1284,6 +1366,20 @@ const AUTOROUTE_REBUILD = {
     after(prior, applied) {
       if (!prior.active || !applied.length) return
       kimi.setKimiDefaultModel(`${AUTOROUTE_PROVIDER_NAME}/${pickAppliedModel(prior, applied)}`)
+    },
+    snapshot() {
+      const doc = kimi.readKimiConfig()
+      const prev = doc.providers && doc.providers[AUTOROUTE_PROVIDER_NAME]
+      if (!prev || typeof prev !== 'object') return null
+      const models = listOf(kimi.getKimiModelList())
+        .filter((m) => m && m.provider === AUTOROUTE_PROVIDER_NAME)
+        .map((m) => String(m.alias || ''))
+      return {
+        baseUrl: String(prev.base_url || ''),
+        api: String(prev.type || ''),
+        key: String(prev.api_key || ''),
+        models,
+      }
     },
   },
 
@@ -1331,6 +1427,19 @@ const AUTOROUTE_REBUILD = {
       }
       if (touched) minimax.writeMinimaxConfig(doc)
     },
+    snapshot() {
+      const key = minimax.providerKeyFor(AUTOROUTE_PROVIDER_NAME)
+      const doc = minimax.readMinimaxConfig()
+      const prev = doc.custom_provider && doc.custom_provider[key]
+      if (!prev || typeof prev !== 'object') return null
+      const options = prev.options && typeof prev.options === 'object' ? prev.options : {}
+      return {
+        baseUrl: String(options.baseURL || ''),
+        api: String(prev.api || ''),
+        key: String(options.apiKey || ''),
+        models: Object.keys(prev.models && typeof prev.models === 'object' ? prev.models : {}),
+      }
+    },
   },
 
   // Qoder：settings.json providers.<key>（默认模型是 provider 顶层的 model 字段）
@@ -1349,6 +1458,17 @@ const AUTOROUTE_REBUILD = {
     after(prior, applied) {
       if (!prior.active || !applied.length) return
       qoder.setQoderDefaultModel(prior.key, pickAppliedModel(prior, applied))
+    },
+    snapshot() {
+      const key = qoder.providerKeyFor(AUTOROUTE_PROVIDER_NAME)
+      const prev = qoder.getQoderProviderList().find((p) => p.id === key)
+      if (!prev) return null
+      return {
+        baseUrl: String(prev.baseUrl || ''),
+        api: String(prev.protocol || ''),
+        key: String(prev.apiKey || ''),
+        models: listOf(prev.models).map((m) => String((m && m.model) || '')),
+      }
     },
   },
 
@@ -1378,6 +1498,17 @@ const AUTOROUTE_REBUILD = {
       }
       // 不是首选供应商：把原来的选择器位置还回去（重建时它被挤到了末尾）
       if (prior.order > 0) zcode.reinsertZcodeProviderOrder(prior.id, prior.order)
+    },
+    snapshot() {
+      const id = zcode.providerIdFor(AUTOROUTE_PROVIDER_NAME)
+      const prev = zcode.getZcodeProviderList().find((p) => p.id === id)
+      if (!prev) return null
+      return {
+        baseUrl: String(prev.baseUrl || ''),
+        api: String(prev.apiType || ''),
+        key: String(prev.apiKey || ''),
+        models: listOf(prev.models).map((m) => String((m && m.modelId) || '')),
+      }
     },
   },
 
@@ -1415,6 +1546,17 @@ const AUTOROUTE_REBUILD = {
       if (!prior.active || !applied.length) return
       hermes.setHermesDefaultModel(prior.key, pickAppliedModel(prior, applied))
     },
+    snapshot() {
+      const key = hermes.providerKeyFor(AUTOROUTE_PROVIDER_NAME)
+      const prev = hermes.getHermesProviderList().find((p) => p.name === key && p.source === 'custom')
+      if (!prev) return null
+      return {
+        baseUrl: String(prev.baseUrl || ''),
+        api: String(prev.apiMode || ''),
+        key: String(prev.apiKey || ''),
+        models: listOf(prev.models).map((m) => String((m && m.modelId) || '')),
+      }
+    },
   },
 
   // DSH：cordis.patch.yml 的 llm-pi-ai.providers[route] + 模型数组 + agent-default-model
@@ -1435,6 +1577,17 @@ const AUTOROUTE_REBUILD = {
     after(prior, applied) {
       if (!prior.active || !applied.length) return
       dsh.setDshDefaultModel(prior.route, pickAppliedModel(prior, applied), prior.reasoningEffort || '')
+    },
+    snapshot() {
+      const route = dsh.providerRouteFor(AUTOROUTE_PROVIDER_NAME)
+      const prev = dsh.getDshProviderList().find((p) => p.route === route)
+      if (!prev) return null
+      return {
+        baseUrl: String(prev.baseURL || ''),
+        api: String(prev.api || ''),
+        key: String(prev.apiKey || ''),
+        models: listOf(prev.models).map((m) => String((m && m.modelId) || '')),
+      }
     },
   },
 
@@ -1475,6 +1628,19 @@ const AUTOROUTE_REBUILD = {
       if (!prior.active || !applied.length) return
       const chosen = pickAppliedModel(prior, applied)
       if (grok.getGrokModelList().some((m) => m.id === chosen)) grok.setGrokDefaultModel(chosen)
+    },
+    snapshot() {
+      const key = grok.providerKeyFor(AUTOROUTE_PROVIDER_NAME)
+      const prev = grok.getGrokProviderList().find((p) => p.name === key)
+      if (!prev) return null
+      // 模型清单由 [model.<id>].model_provider 反查，顺序按条目名排序（稳定即可）
+      const models = grok.getGrokModelList().filter((m) => m.modelProvider === key).map((m) => String(m.id))
+      return {
+        baseUrl: String(prev.baseUrl || ''),
+        api: String(prev.apiBackend || ''),
+        key: String(prev.apiKey || ''),
+        models,
+      }
     },
   },
 
@@ -1531,6 +1697,23 @@ const AUTOROUTE_REBUILD = {
       cline.setClineDefaultModelForProvider(key, chosen)
       cline.setClineActiveProvider(key)
     },
+    snapshot() {
+      const key = cline.providerKeyFor(AUTOROUTE_PROVIDER_NAME)
+      const doc = cline.readProvidersDoc()
+      const raw = doc.providers && doc.providers[key]
+      if (!raw || typeof raw !== 'object') return null
+      const settings = raw.settings && typeof raw.settings === 'object' ? raw.settings : {}
+      // 模型目录在 models.json 的独立信封里
+      const modelsDoc = cline.readModelsDoc()
+      const entry = modelsDoc.providers && modelsDoc.providers[key]
+      const catalog = entry && entry.models && typeof entry.models === 'object' ? entry.models : {}
+      return {
+        baseUrl: String(settings.baseUrl || ''),
+        api: String(settings.provider || ''),
+        key: String(settings.apiKey || ''),
+        models: Object.keys(catalog),
+      }
+    },
   },
 
   // Command Code：providers.json provider.<key>（含 models 字典）+ settings.json model + 供应商级 disabled
@@ -1564,8 +1747,74 @@ const AUTOROUTE_REBUILD = {
       }
       if (prior.active) commandCode.setCommandCodeDefaultModel(key, pickAppliedModel(prior, applied))
     },
+    snapshot() {
+      const key = commandCode.providerKeyFor(AUTOROUTE_PROVIDER_NAME)
+      const doc = commandCode.readProvidersDoc()
+      const prev = doc.provider && doc.provider[key]
+      if (!prev || typeof prev !== 'object') return null
+      // key 存在 auth.json（providers.json 的 apiKey 只接受引用语法）
+      const auth = (() => {
+        try { return commandCode.readAuthDoc() } catch (e) { return {} }
+      })()
+      const stored = auth && auth[key] && typeof auth[key].apiKey === 'string' ? auth[key].apiKey : ''
+      return {
+        baseUrl: String(prev.baseURL || ''),
+        api: String(prev.api || ''),
+        key: stored,
+        models: Object.keys(prev.models && typeof prev.models === 'object' ? prev.models : {}),
+      }
+    },
   },
 }
+
+// ==================== 持续接管（takeover） ====================
+// 网关下发成功后，把该 agent 当时 router 条目的「真实状态快照」记进网关配置的 takeover 字段。
+// 之后网关页改模式 / 模型 / 映射 / 端口 / key 时自动按同一套覆盖式重建逻辑重写这些 agent；
+// agent 页手动改过 router 条目（任何来源）则指纹失配，记录被删除、解除接管。
+// 指纹 = 稳定序列化（键排序）后的 SHA-256 十六进制串；只含连接信息 + 协议 + 模型清单（含 key）。
+const fingerprintOf = (snapshot) => {
+  if (!snapshot || typeof snapshot !== 'object') return '';
+  const stable = (value) => {
+    if (Array.isArray(value)) return value.map(stable);
+    if (value && typeof value === 'object') {
+      const out = {};
+      for (const key of Object.keys(value).sort()) out[key] = stable(value[key]);
+      return out;
+    }
+    return value;
+  };
+  return nodeCrypto.createHash('sha256').update(JSON.stringify(stable(snapshot))).digest('hex');
+};
+
+// 自动同步只关心这几个字段：rewriteModel / enabled 不影响 agent 侧配置，takeover 自身是记录
+const TAKEOVER_SYNC_FIELDS = ['mode', 'port', 'key', 'selection', 'mappings'];
+const stableJson = (value) => {
+  const stable = (v) => {
+    if (Array.isArray(v)) return v.map(stable);
+    if (v && typeof v === 'object') {
+      const out = {};
+      for (const key of Object.keys(v).sort()) out[key] = stable(v[key]);
+      return out;
+    }
+    return v;
+  };
+  return JSON.stringify(stable(value === undefined ? null : value));
+};
+const autoRouteSyncFieldsChanged = (before, after) =>
+  TAKEOVER_SYNC_FIELDS.some((field) => stableJson(before && before[field]) !== stableJson(after && after[field]));
+
+// dispatchAutoRoute 内部用：合并写入本次下发涉及的 app 的托管记录（保留其它 app 的旧记录）
+const writeTakeoverRecords = (updates) => {
+  if (!updates || !Object.keys(updates).length) return;
+  let current = {};
+  try { current = autoroute.readAutoRouteConfig().takeover || {}; } catch (e) { current = {}; }
+  try {
+    autoroute.writeAutoRouteConfig({ takeover: { ...current, ...updates } });
+  } catch (e) {
+    // 记录写失败不影响本次下发结果；下次下发/同步会重建记录
+    console.error('[dispatch] 保存网关接管记录失败:', e && e.message ? e.message : e);
+  }
+};
 
 const dispatchAutoRoute = (targets) => {
   const config = autoroute.readAutoRouteConfig();
@@ -1595,6 +1844,7 @@ const dispatchAutoRoute = (targets) => {
     }
   }
   const results = [];
+  const takeoverUpdates = {};
   for (const target of list) {
     const d = APP_DISPATCHERS[target && target.app];
     if (!d) {
@@ -1636,7 +1886,9 @@ const dispatchAutoRoute = (targets) => {
         try {
           rebuild.clear(prior);
         } catch (e) {
-          results.push({ app: target.app, ok: false, message: e.message || String(e) });
+          const message = e.message || String(e);
+          results.push({ app: target.app, ok: false, message });
+          takeoverUpdates[target.app] = takeoverError(target.app, message, 0);
           continue;
         }
       }
@@ -1668,10 +1920,39 @@ const dispatchAutoRoute = (targets) => {
     if (targetResults.length > 0 && targetResults.every((r) => r.ok)) {
       cleanupLegacyAutoRoute(target.app);
     }
+    // 托管记录：全部成功 → ok + 真实状态指纹；任一失败 → error（保留记录，UI 可重试）
+    const failed = targetResults.filter((r) => !r.ok);
+    if (failed.length) {
+      takeoverUpdates[target.app] = takeoverError(target.app, failed[0].message, applied.length);
+    } else {
+      takeoverUpdates[target.app] = takeoverOk(target.app, applied.length);
+    }
     results.push(...targetResults);
   }
+  writeTakeoverRecords(takeoverUpdates);
   return results;
 };
+
+// 记录「成功」：从 agent 的真实状态反读快照再算指纹（Claude 的 key 是密文，必须反读落库值）
+const takeoverOk = (app, models) => {
+  const rebuild = AUTOROUTE_REBUILD[app];
+  let fingerprint = '';
+  try {
+    fingerprint = fingerprintOf(rebuild && typeof rebuild.snapshot === 'function' ? rebuild.snapshot() : null);
+  } catch (e) {
+    // 反读失败按同步失败处理：没有指纹的记录不能参与「手动编辑」判定
+    return takeoverError(app, t('service.dispatch.takeoverSnapshotFailed', { message: e && e.message ? e.message : e }), models);
+  }
+  return { fingerprint, at: Date.now(), state: 'ok', error: '', models: Number(models) || 0 };
+};
+
+const takeoverError = (app, message, models) => ({
+  fingerprint: '',
+  at: Date.now(),
+  state: 'error',
+  error: String(message || ''),
+  models: Number(models) || 0,
+});
 
 const APP_DISPATCHERS = {
   claude: { run: dispatchToClaude },
@@ -1690,6 +1971,95 @@ const APP_DISPATCHERS = {
   cline: { run: dispatchToCline },
   commandcode: { run: dispatchToCommandCode },
 }
+
+// 网关配置变化（模式 / 端口 / key / 勾选 / 映射）后自动重建所有托管中的 agent。
+// 只处理 state === 'ok' 的记录：error 记录等用户手动重试，避免一次写文件失败反复触发。
+// 返回 { synced, failed: [{ app, error }] }，失败不会抛出（调用方是写配置路径）。
+const syncManagedAutoRoute = (before, after) => {
+  const outcome = { synced: 0, failed: [] };
+  if (!autoRouteSyncFieldsChanged(before, after)) return outcome;
+  // 网关当前没有任何有效模型 / 映射：这是配置还没填完的中间状态，不是 agent 侧同步失败，
+  // 保持记录原样，等填好后再同步（否则清空映射会把所有托管 agent 打成 error）
+  let resolvable = [];
+  try { resolvable = autoroute.resolveAutoRouteModels(after || {}); } catch (e) { resolvable = []; }
+  if (!resolvable.length) return outcome;
+  const takeover = (after && after.takeover) || {};
+  const managed = Object.keys(takeover).filter((app) => takeover[app] && takeover[app].state === 'ok');
+  for (const app of managed) {
+    try {
+      const results = dispatchAutoRoute([{ app }]);
+      if (results.length > 0 && results.every((r) => r.ok)) outcome.synced += 1;
+      else {
+        const first = results.find((r) => !r.ok);
+        outcome.failed.push({ app, error: (first && first.message) || t('service.dispatch.takeoverSyncFailed') });
+      }
+    } catch (e) {
+      // dispatchAutoRoute 自身抛错（如模型被删空）：把该 app 标为同步失败，UI 可重试
+      const message = e && e.message ? e.message : String(e);
+      outcome.failed.push({ app, error: message });
+      writeTakeoverRecords({ [app]: takeoverError(app, message, takeover[app].models) });
+    }
+  }
+  return outcome;
+};
+
+// 读取托管状态。不带 app 时只返回记录清单（不读任何 agent 文件）；
+// 带 app 时读该 app 的 router 条目做比对，条目不存在或指纹不一致 → 删除记录并标记 released。
+// state === 'error' 的记录跳过发布式校验（同步失败的指纹为空，不能当成手动编辑）。
+const getAutoRouteTakeover = (app) => {
+  let config = {};
+  try { config = autoroute.readAutoRouteConfig(); } catch (e) { config = {}; }
+  const takeover = config.takeover || {};
+  const summary = {};
+  for (const key of Object.keys(takeover)) {
+    const record = takeover[key] || {};
+    summary[key] = {
+      state: record.state === 'error' ? 'error' : 'ok',
+      error: record.error || '',
+      at: Number(record.at) || 0,
+      models: Number(record.models) || 0,
+    };
+  }
+  if (!app) return { enabled: Object.keys(summary).length > 0, apps: summary };
+  const record = takeover[app];
+  if (!record) return { enabled: Object.keys(summary).length > 0, apps: summary, app: { managed: false, state: '', released: false } };
+  if (record.state === 'error') {
+    return { enabled: true, apps: summary, app: { managed: true, state: 'error', released: false } };
+  }
+  const rebuild = AUTOROUTE_REBUILD[app];
+  let snapshot = null;
+  try {
+    snapshot = rebuild && typeof rebuild.snapshot === 'function' ? rebuild.snapshot() : null;
+  } catch (e) {
+    // 读取失败（文件损坏 / 解析报错）视为需要人工介入：保留记录、按 error 返回，不擅自解除
+    return { enabled: true, apps: summary, app: { managed: true, state: 'error', released: false } };
+  }
+  const consistent = !!snapshot && !!record.fingerprint && fingerprintOf(snapshot) === record.fingerprint;
+  if (consistent) return { enabled: true, apps: summary, app: { managed: true, state: 'ok', released: false } };
+  releaseAutoRouteTakeover(app);
+  delete summary[app];
+  return {
+    enabled: Object.keys(summary).length > 0,
+    apps: summary,
+    app: { managed: false, state: '', released: true },
+  };
+};
+
+// 网关页「取消接管」：只删记录，不动 agent 配置
+const releaseAutoRouteTakeover = (app) => {
+  if (!app) return { ok: true };
+  let takeover = {};
+  try { takeover = autoroute.readAutoRouteConfig().takeover || {}; } catch (e) { takeover = {}; }
+  if (!takeover[app]) return { ok: true };
+  const next = { ...takeover };
+  delete next[app];
+  try {
+    autoroute.writeAutoRouteConfig({ takeover: next });
+  } catch (e) {
+    throw new Error(t('service.dispatch.takeoverReleaseFailed', { message: e && e.message ? e.message : e }));
+  }
+  return { ok: true };
+};
 
 // 主入口：provider/model 来自通用库（apiKey 已解密），targets = [{ app, providerName?, setDefault? }]
 // 返回 [{ app, ok, message }]，单个失败不中断其他目标
@@ -1723,6 +2093,11 @@ const dispatchCommonModel = (provider, model, targets) => {
 module.exports = {
   dispatchCommonModel,
   dispatchAutoRoute,
+  // 持续接管：网关配置变化自动重建 / 读取托管状态 / 取消接管
+  syncManagedAutoRoute,
+  getAutoRouteTakeover,
+  releaseAutoRouteTakeover,
+  fingerprintOf,
   // 内部实现导出，供测试/复用
   dispatchToClaude, dispatchToOpencode, dispatchToPi, dispatchToOmp, dispatchToReasonix, dispatchToCodex, dispatchToKimi, dispatchToMinimax, dispatchToQoder, dispatchToZcode, dispatchToHermes, dispatchToDsh, dispatchToGrok, dispatchToCline, dispatchToCommandCode,
 }
