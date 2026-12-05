@@ -15,6 +15,8 @@ import GatewayTakeoverTag from "../../components/GatewayTakeoverTag.vue";
 import { useFirstProviderExpand } from "../../composables/useFirstProviderExpand";
 import { findModelPreset, getPresetValues } from "../../utils/modelPresets";
 import { useGatewayTakeover } from "../../composables/useGatewayTakeover";
+import { modelBrandById } from "../../utils/modelBrands";
+import BrandMark from "../../components/BrandMark.vue";
 import "./styles/ConfigView.css";
 
 const { t } = useI18n();
@@ -615,6 +617,7 @@ onMounted(refresh);
               <div v-if="p.models.length === 0" class="reasonix-models-empty">{{ t("reasonix.config.modelsEmpty") }}</div>
               <div class="reasonix-model-tags">
                 <span v-for="m in p.models" :key="m" class="reasonix-model-tag">
+                  <BrandMark :brand="modelBrandById(m)" :name="m" :size="12" class="reasonix-model-mark" />
                   <span class="reasonix-model-tag-name">{{ m }}</span>
                   <Tag v-if="overrideLabel(p, m)" size="small" variant="light">{{ overrideLabel(p, m) }}</Tag>
                   <Tag v-if="isDefaultModel(p, m)" size="small" theme="success" variant="light">{{ t("common.default") }}</Tag>

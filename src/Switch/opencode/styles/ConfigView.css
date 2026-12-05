@@ -88,6 +88,7 @@
 .oc-models-title { display: flex; justify-content: space-between; align-items: center; font-size: 13px; font-weight: 500; color: var(--td-text-color-placeholder); margin-bottom: 8px; }
 .oc-model-item { display: flex; align-items: center; gap: 12px; padding: 6px 8px; border-radius: var(--td-radius-default); }
 .oc-model-item:hover { background: var(--td-bg-color-container-hover); }
+.oc-model-mark { margin-right: -4px; }
 .oc-model-info {
   display: flex;
   align-items: center;

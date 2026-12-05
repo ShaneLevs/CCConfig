@@ -228,12 +228,36 @@ const sanitizeSvg = (raw) => {
   )
   if (!paintOk) return null
 
+  // 尺寸 / class / style 只从 <svg> 标签上剔掉：body 里的 width / height 是几何数据
+  // （logo-impossibl 的 <rect x="48" width="160" height="256"/>），洗掉就成了零面积。
+  const stripRootNoise = (tag) => tag.replace(/\s(width|height|class|style|xml:space|enable-background)\s*=\s*["'][^"']*["']/gi, '')
+
+  // 根节点的填色是上游唯一的默认值来源；它不属于 body，必须显式下沉到包裹组，
+  // 否则 BrandMark 的 fill="none" 会被无自带 fill 的子路径继承，整块 0 墨迹。
+  const rootFill = (attrs.match(/\bfill\s*=\s*["']([^"']*)["']/i) || [])[1]
+  const rootStroke = (attrs.match(/\bstroke\s*=\s*["']([^"']*)["']/i) || [])[1]
+  if (rootFill && !/^(currentColor|none)$/i.test(rootFill)) return null
+  if (rootStroke && !/^(currentColor|none)$/i.test(rootStroke)) return null
+
   let clean = body
-    .replace(/\s(width|height|class|style|xml:space|enable-background)\s*=\s*["'][^"']*["']/gi, '')
+    .replace(/<svg\b[^>]*>/gi, stripRootNoise)
     .replace(/\s+/g, ' ')
     .replace(/>\s+</g, '><')
     .replace(/(\d+\.\d{3})\d+/g, '$1')
     .trim()
+
+  // 根 fill="none" 只在真有描边时保留成组填色；没有描边的图标靠子元素自带 fill 上色，
+  // 组上写 none 会让「将来漏了 fill 的子路径」静默消失。
+  const hasStroke = rootStroke ? !/^none$/i.test(rootStroke) : /\sstroke\s*=\s*["'](?!none)/i.test(clean)
+  const groupFill = /^none$/i.test(rootFill || '') && hasStroke ? 'none' : 'currentColor'
+  const groupStroke = rootStroke && !/^none$/i.test(rootStroke) ? ' stroke="currentColor"' : ''
+  const groupCaps = ['stroke-linecap', 'stroke-linejoin']
+    .map((name) => {
+      const value = (attrs.match(new RegExp(`\\b${name}\\s*=\\s*["']([^"']*)["']`, 'i')) || [])[1]
+      return value ? ` ${name}="${value}"` : ''
+    })
+    .join('')
+  clean = `<g fill="${groupFill}"${groupStroke}${groupCaps}>${clean}</g>`
   // 个别供应商的图标是位图描摹，单条十几 KB；这类图标只在小尺寸出现，截断上限避免白占体积。
   if (clean.length > 8000) return null
   return { viewBox: viewBox.replace(/\s+/g, ' ').trim(), body: clean }
@@ -617,6 +641,12 @@ const buildBrands = async ({ providers, labList, labNames, catalogFetchedAt }) =
     try {
       raw = await fetchText(url, `logo-${key.replace(/[^\w.-]/g, '_')}.svg`)
     } catch (e) {
+      return null
+    }
+    // 上游偶尔返回半截文件（缓存里也会留下截断副本）：这种 SVG 在浏览器里整块解析失败，
+    // 渲染不出任何像素。宁可没有图标，也不要一个语法就错的图标。
+    if (!/<\/svg\s*>\s*$/i.test(String(raw).trim())) {
+      log(`跳过截断的图标：${key}`)
       return null
     }
     const clean = sanitizeSvg(raw)

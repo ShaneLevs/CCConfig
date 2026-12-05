@@ -19,6 +19,8 @@ import { useFirstProviderExpand } from "../../composables/useFirstProviderExpand
 import { useModelPresetAutofill } from "../../composables/useModelPresetAutofill";
 import { filterModelOption, toModelAutoCompleteOptions } from "../../utils/modelOptions";
 import { useGatewayTakeover } from "../../composables/useGatewayTakeover";
+import { modelBrandById } from "../../utils/modelBrands";
+import BrandMark from "../../components/BrandMark.vue";
 import "./styles/ConfigView.css";
 
 const { t } = useI18n();
@@ -384,6 +386,7 @@ onMounted(refresh);
                     </div>
                     <div class="qoder-model-tags">
                       <span v-for="m in p.models" :key="m.model" class="qoder-model-tag">
+                        <BrandMark :brand="modelBrandById(m.model)" :name="m.displayName || m.model" :size="12" class="qoder-model-mark" />
                         <span class="qoder-model-tag-name">{{ m.model }}</span>
                         <span v-if="m.displayName && m.displayName !== m.model" class="qoder-model-tag-sub">{{ m.displayName }}</span>
                         <span v-if="m.contextWindow" class="qoder-model-tag-sub">{{ formatNumber(m.contextWindow) }}</span>

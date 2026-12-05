@@ -80,6 +80,7 @@
   transition: border-color 0.15s;
 }
 .dsh-model-tag:hover { border-color: var(--td-brand-color); }
+.dsh-model-mark { margin-right: -2px; }
 .dsh-model-tag-name { font-size: 12px; color: var(--td-text-color-primary); }
 .dsh-model-tag-sub { font-size: 11px; color: var(--td-text-color-placeholder); }
 .dsh-model-tag-star { cursor: pointer; color: var(--td-warning-color); display: flex; align-items: center; padding: 2px; border-radius: var(--td-radius-small); }

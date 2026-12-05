@@ -19,6 +19,8 @@ import { usePageRefresh } from "../../composables/usePageRefresh";
 import { useModelPresetAutofill } from "../../composables/useModelPresetAutofill";
 import { filterModelOption, toModelAutoCompleteOptions } from "../../utils/modelOptions";
 import { useGatewayTakeover } from "../../composables/useGatewayTakeover";
+import { modelBrandById } from "../../utils/modelBrands";
+import BrandMark from "../../components/BrandMark.vue";
 import "./styles/ConfigView.css";
 
 const { t } = useI18n();
@@ -588,6 +590,7 @@ onMounted(refreshNow);
                   </div>
                   <div v-else class="codex-model-list">
                     <div v-for="m in modelsMap[p.id]" :key="m" class="codex-model-item">
+                      <BrandMark :brand="modelBrandById(m)" :name="modelConfig(p.id, m).name || m" :size="14" class="codex-model-mark" />
                       <div class="codex-model-info">
                         <span class="codex-model-name">{{ modelConfig(p.id, m).name || m }}</span>
                         <Tag v-if="isCurrentModel(p.id, m)" size="small" theme="warning" variant="light">{{ t("codex.config.currentTag") }}</Tag>

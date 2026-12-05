@@ -14,6 +14,8 @@ import OmpModelFormDialog from "./components/OmpModelFormDialog.vue";
 import { formatNumber } from "../../utils/format";
 import { useFirstProviderExpand } from "../../composables/useFirstProviderExpand";
 import { useGatewayTakeover } from "../../composables/useGatewayTakeover";
+import { modelBrandById } from "../../utils/modelBrands";
+import BrandMark from "../../components/BrandMark.vue";
 import "./styles/ConfigView.css";
 
 const { t } = useI18n();
@@ -292,6 +294,7 @@ onMounted(refresh);
                 </Button>
               </div>
               <div v-for="m in prov.models" :key="m.id" class="omp-model-item">
+                <BrandMark :brand="modelBrandById(m.id)" :name="m.name || m.id" :size="14" class="omp-model-mark" />
                 <Space size="6px" align="center" class="omp-model-info">
                   <span class="omp-model-name">{{ m.name }}</span>
                 </Space>

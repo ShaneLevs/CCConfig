@@ -24,6 +24,8 @@ import { useFirstProviderExpand } from "../../composables/useFirstProviderExpand
 import { useModelPresetAutofill } from "../../composables/useModelPresetAutofill";
 import { filterModelOption, toModelAutoCompleteOptions } from "../../utils/modelOptions";
 import { useGatewayTakeover } from "../../composables/useGatewayTakeover";
+import { modelBrandById } from "../../utils/modelBrands";
+import BrandMark from "../../components/BrandMark.vue";
 import "./styles/ConfigView.css";
 
 const { t } = useI18n();
@@ -537,6 +539,7 @@ onMounted(refresh);
             </div>
             <div class="dsh-model-tags">
               <span v-for="m in official.models" :key="m.modelId" class="dsh-model-tag">
+                <BrandMark :brand="modelBrandById(m.modelId)" :name="m.name || m.modelId" :size="12" class="dsh-model-mark" />
                 <span class="dsh-model-tag-name">{{ m.modelId }}</span>
                 <span v-if="m.name && m.name !== m.modelId" class="dsh-model-tag-sub">{{ m.name }}</span>
                 <span v-if="m.contextWindow" class="dsh-model-tag-sub">{{ formatNumber(m.contextWindow) }}</span>
@@ -630,6 +633,7 @@ onMounted(refresh);
                   </div>
                   <div class="dsh-model-tags">
                     <span v-for="m in p.models" :key="m.modelId" class="dsh-model-tag">
+                      <BrandMark :brand="modelBrandById(m.modelId)" :name="m.name || m.modelId" :size="12" class="dsh-model-mark" />
                       <span class="dsh-model-tag-name">{{ m.modelId }}</span>
                       <span v-if="m.name && m.name !== m.modelId" class="dsh-model-tag-sub">{{ m.name }}</span>
                       <span v-if="m.contextWindow" class="dsh-model-tag-sub">{{ formatNumber(m.contextWindow) }}</span>

@@ -76,6 +76,7 @@
 .omp-models-title { display: flex; justify-content: space-between; align-items: center; font-size: 13px; font-weight: 500; color: var(--td-text-color-placeholder); margin-bottom: 8px; }
 .omp-model-item { display: flex; align-items: center; gap: 12px; padding: 6px 8px; border-radius: var(--td-radius-default); }
 .omp-model-item:hover { background: var(--td-bg-color-container-hover); }
+.omp-model-mark { margin-right: -4px; }
 .omp-model-info {
   min-width: 0;
   overflow: hidden;
