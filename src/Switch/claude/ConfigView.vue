@@ -28,6 +28,7 @@ import { useConfigColumns } from "../../composables/useConfigColumns";
 import { useConfigImportExport } from "../../composables/useConfigImportExport";
 import { useConfigSwitch } from "../../composables/useConfigSwitch";
 import { useExtraFields } from "../../composables/useExtraFields";
+import { useGatewayTakeover } from "../../composables/useGatewayTakeover";
 import { managedFields } from "../../constants";
 import ClaudeConfigGroups from "./components/ClaudeConfigGroups.vue";
 import ClaudeConfigEditDialog from "./components/ClaudeConfigEditDialog.vue";
@@ -36,6 +37,8 @@ import ClaudeEnvPresetEditor from "./components/ClaudeEnvPresetEditor.vue";
 import "./styles/ConfigView.css";
 
 const { t } = useI18n();
+// 网关下发的 router 配置（文档 ID 固定）可能处于「持续接管」状态：标签只渲染在它上面
+const { refresh: refreshTakeover } = useGatewayTakeover("claude");
 
 const DB_PREFIX = "ccconfig_config_";
 
@@ -81,6 +84,8 @@ const loadCurrentConfig = () => {
 };
 
 const loadSavedConfigs = () => {
+  // 每次重读都与托管记录对账：手动保存 / 删除 router 配置后标签立刻消失
+  refreshTakeover();
   savedConfigs.value = window.ccconfigDb
     .allDocs()
     .filter((d) => d._id.startsWith(DB_PREFIX))
@@ -461,6 +466,7 @@ watch(savedConfigs, () => loadGroupOrder());
         :groups="leftColumn"
         side="left"
         :drag-state="dragState"
+        takeover-app="claude"
         :is-current="isCurrentConfig"
         @drag-mousedown="(idx, e) => onDragMouseDown('left', idx, e)"
         @batch-edit="openBatchEditDialog"
@@ -473,6 +479,7 @@ watch(savedConfigs, () => loadGroupOrder());
         :groups="rightColumn"
         side="right"
         :drag-state="dragState"
+        takeover-app="claude"
         :is-current="isCurrentConfig"
         @drag-mousedown="(idx, e) => onDragMouseDown('right', idx, e)"
         @batch-edit="openBatchEditDialog"

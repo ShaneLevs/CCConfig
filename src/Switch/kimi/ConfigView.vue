@@ -10,12 +10,16 @@ import {
   RefreshIcon, EditIcon, AddIcon, DeleteIcon, StarIcon,
 } from "tdesign-icons-vue-next";
 import ApiKeyInput from "../../components/ApiKeyInput.vue";
+import GatewayTakeoverTag from "../../components/GatewayTakeoverTag.vue";
 import { useFirstProviderExpand } from "../../composables/useFirstProviderExpand";
 import { useModelPresetAutofill } from "../../composables/useModelPresetAutofill";
 import { filterModelOption, toModelAutoCompleteOptions } from "../../utils/modelOptions";
+import { useGatewayTakeover } from "../../composables/useGatewayTakeover";
 import "./styles/ConfigView.css";
 
 const { t } = useI18n();
+// 网关下发的 router 条目可能处于「持续接管」状态：标签只渲染在 router 上
+const { refresh: refreshTakeover, isRouterEntry } = useGatewayTakeover("kimi");
 const { matchedPreset, resetBaseline, apply: applyModelPreset } = useModelPresetAutofill();
 
 // services 未加载时的兜底枚举（渲染早于 preload 挂载时不报错）；与服务层 OPENAI_FAMILY 一致
@@ -121,6 +125,7 @@ const fetchModelError = ref("");
 // ==================== 数据加载 ====================
 
 const refresh = () => {
+  refreshTakeover();
   loading.value = true;
   warningMsg.value = "";
   try {
@@ -447,6 +452,7 @@ onMounted(refresh);
             <template #header>
               <div class="kimi-provider-header-left">
                 <span class="kimi-provider-name">{{ p.name }}</span>
+                <GatewayTakeoverTag v-if="isRouterEntry(p.name)" :app="'kimi'" />
                 <Tag size="small" variant="outline">{{ p.type }}</Tag>
                 <Tag v-if="p.managed" size="small" theme="primary" variant="light">{{ t("kimi.config.loginManaged") }}</Tag>
                 <Tag v-if="isDefaultProvider(p)" size="small" theme="warning" variant="light">{{ t("kimi.config.hasDefaultModel") }}</Tag>

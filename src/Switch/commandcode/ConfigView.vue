@@ -18,13 +18,17 @@ import {
   RefreshIcon, EditIcon, AddIcon, DeleteIcon, StarIcon,
 } from "tdesign-icons-vue-next";
 import ApiKeyInput from "../../components/ApiKeyInput.vue";
+import GatewayTakeoverTag from "../../components/GatewayTakeoverTag.vue";
 import ModelLimitsFields from "../../components/ModelLimitsFields.vue";
 import DynamicKvEditor from "../../components/DynamicKvEditor.vue";
 import { useFirstProviderExpand } from "../../composables/useFirstProviderExpand";
 import { useModelPresetAutofill } from "../../composables/useModelPresetAutofill";
+import { useGatewayTakeover } from "../../composables/useGatewayTakeover";
 import "./styles/ConfigView.css";
 
 const { t } = useI18n();
+// 网关下发的 router 条目可能处于「持续接管」状态：标签只渲染在 router 上
+const { refresh: refreshTakeover, isRouterEntry } = useGatewayTakeover("commandcode");
 const { matchedPreset, resetBaseline, apply: applyModelPreset } = useModelPresetAutofill();
 
 // 与服务层 CC_APIS 一致；顺序即下拉顺序，默认第一项（配置文件省略该字段时的值）
@@ -111,6 +115,7 @@ const formToCost = (cost) => {
 // ==================== 数据加载 ====================
 
 const refresh = () => {
+  refreshTakeover();
   loading.value = true;
   warningMsg.value = "";
   try {
@@ -381,6 +386,7 @@ onMounted(refresh);
             <template #header>
               <div class="commandcode-provider-header-left">
                 <span class="commandcode-provider-name">{{ p.name }}</span>
+                <GatewayTakeoverTag v-if="isRouterEntry(p.id)" :app="'commandcode'" />
                 <Tag size="small" variant="outline">{{ p.api }}</Tag>
                 <Tag v-if="p.disabled" size="small" theme="default" variant="light">{{ t("common.disabled") }}</Tag>
                 <Tag

@@ -2,16 +2,19 @@
 import { ref, computed, onMounted, onUnmounted } from "vue";
 import { useI18n } from "vue-i18n";
 import { MessagePlugin, Button, Switch, Tag, Tooltip, Dialog, CheckboxGroup, Checkbox, Input, Cascader, RadioGroup, RadioButton, Select } from "tdesign-vue-next";
-import { CopyIcon, SendIcon, AddIcon, DeleteIcon, ChevronDownIcon, DragMoveIcon, InfoCircleIcon } from "tdesign-icons-vue-next";
+import { CopyIcon, SendIcon, AddIcon, DeleteIcon, ChevronDownIcon, DragMoveIcon, InfoCircleIcon, RefreshIcon } from "tdesign-icons-vue-next";
 import { useAutoRouteStatus } from "../../composables/useAutoRouteStatus";
 import { useAgentVisibility } from "../../composables/useAgentVisibility";
 import { usePageRefresh } from "../../composables/usePageRefresh";
 import { useUnitFormat } from "../../composables/useUnitFormat";
+import { agentLabel } from "../../composables/agentMeta";
 import "./styles/AutoRouteView.css";
 
 const { t } = useI18n();
 const { formatStat } = useUnitFormat();
 
+// 网关下发的 Agent 持续接管：只读托管记录（不读 agent 文件），
+// 真正的指纹校验只在对应 agent 页 / 下发时发生，避免这里每次轮询读 15 个配置文件
 // 自动网关：本地模型网关 — 勾选主数据模型，经本地 HTTP 服务暴露给本机任意 agent（跨协议自动转换）
 // 开启状态同步到共享 ref，驱动 index.vue「网关」tab 按钮的绿点标识
 const { autoRouteEnabled, refreshAutoRouteEnabled } = useAutoRouteStatus();
@@ -27,6 +30,123 @@ const selectionKeys = ref([]);
 const portDraft = ref(17877); // 端口输入框草稿值，失焦/回车时校验并保存
 const endpointsExpanded = ref(false); // 「支持的接口」默认收起，点标题展开
 const now = ref(Date.now()); // 轮询时间戳，用于「进行中」行的实时耗时
+const takeoverInfo = ref({ enabled: false, apps: {} });
+const lastSyncAt = ref(0);
+const lastSyncResult = ref(null);
+
+const refreshTakeover = () => {
+  try {
+    const res = window.services.getAutoRouteTakeover();
+    takeoverInfo.value = res || { enabled: false, apps: {} };
+    const times = Object.values(takeoverInfo.value.apps || {}).map((r) => Number(r.at) || 0);
+    lastSyncAt.value = times.length ? Math.max(...times) : 0;
+  } catch (e) {
+    /* 读失败保持上一次展示 */
+  }
+};
+
+const takeoverRows = computed(() =>
+  Object.entries(takeoverInfo.value.apps || {})
+    .map(([app, record]) => ({
+      app,
+      label: agentLabel(app),
+      state: record.state === 'error' ? 'error' : 'ok',
+      error: record.error || '',
+      models: Number(record.models) || 0,
+      at: Number(record.at) || 0,
+    }))
+    // 按设置里的 Agent 顺序排，未收录的排在末尾
+    .sort((a, b) => {
+      const order = AGENT_DISPATCH_OPTIONS.value.map((o) => o.value);
+      const ia = order.indexOf(a.app);
+      const ib = order.indexOf(b.app);
+      return (ia < 0 ? Number.MAX_SAFE_INTEGER : ia) - (ib < 0 ? Number.MAX_SAFE_INTEGER : ib);
+    })
+);
+const managedCount = computed(() => takeoverRows.value.filter((r) => r.state === 'ok').length);
+
+// 网关配置写入 + 自动同步结果统计：写配置立即落库，agent 重建由 preload 合并 250ms 后统一执行。
+// 页面不驱动重建，只在合并窗口结束后比对托管记录的 at：变化的 app 就是这一轮被重建的，
+// 所以连续按键只计一次，提示文案与真实重建次数一致。
+const AUTO_ROUTE_SYNC_SETTLE_MS = 400;
+let syncSettleTimer = null;
+let syncBaseline = null;
+
+const takeSyncBaseline = () => {
+  const snapshot = {};
+  for (const [app, record] of Object.entries(takeoverInfo.value.apps || {})) {
+    snapshot[app] = { at: Number(record.at) || 0, state: record.state };
+  }
+  return snapshot;
+};
+
+const settleSyncResult = () => {
+  syncSettleTimer = null;
+  const baseline = syncBaseline;
+  syncBaseline = null;
+  refreshTakeover();
+  if (!baseline) return;
+  let synced = 0;
+  let failed = 0;
+  for (const [app, record] of Object.entries(takeoverInfo.value.apps || {})) {
+    const prev = baseline[app];
+    if (!prev || prev.state !== 'ok') continue;
+    if (record.state === 'error') failed += 1;
+    else if ((Number(record.at) || 0) > prev.at) synced += 1;
+  }
+  if (synced || failed) lastSyncResult.value = { count: synced, failed, at: Date.now() };
+};
+
+// 手动下发 / 离开页面时丢弃这次的统计：下发有自己的结果提示，也不必再等一轮
+const cancelPendingSync = () => {
+  if (syncSettleTimer) {
+    clearTimeout(syncSettleTimer);
+    syncSettleTimer = null;
+  }
+  syncBaseline = null;
+};
+
+const writeGatewayConfig = (patch) => {
+  // 写配置立即落库并返回写后的完整配置；连续按键只会在停下后统计一次
+  if (!syncBaseline) syncBaseline = takeSyncBaseline();
+  const saved = window.services.writeAutoRouteConfig(patch);
+  if (syncSettleTimer) clearTimeout(syncSettleTimer);
+  syncSettleTimer = setTimeout(settleSyncResult, AUTO_ROUTE_SYNC_SETTLE_MS);
+  return saved;
+};
+
+const refreshTakeoverRow = async (app) => {
+  try {
+    const results = await window.services.dispatchAutoRoute([{ app }]);
+    const ok = results.filter((r) => r.ok).length;
+    const fail = results.find((r) => !r.ok);
+    refreshTakeover();
+    const label = agentLabel(app);
+    if (!fail) MessagePlugin.success(t('commonApp.autoRoute.takeoverRetryOk', { label, count: ok }));
+    else MessagePlugin.warning(t('commonApp.autoRoute.takeoverRetryFailed', { label, error: fail.message }));
+  } catch (e) {
+    MessagePlugin.error(t('commonApp.autoRoute.takeoverRetryFailed', { label: agentLabel(app), error: e.message }));
+  }
+};
+
+const releaseTakeover = (app) => {
+  try {
+    window.services.releaseAutoRouteTakeover(app);
+    refreshTakeover();
+    MessagePlugin.success(t('commonApp.autoRoute.takeoverReleased', { label: agentLabel(app) }));
+  } catch (e) {
+    MessagePlugin.error(e.message);
+  }
+};
+
+// 「最近同步」用本地时间展示；记录缺失时显示占位符
+const formatSyncTime = (ts) => {
+  if (!Number(ts)) return t('commonApp.autoRoute.takeoverTimeUnknown');
+  const d = new Date(Number(ts));
+  const p = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+};
+
 
 const isMappingMode = computed(() => config.value.mode === "mapping");
 const mappingRows = computed(() => config.value.mappings || []);
@@ -122,6 +242,7 @@ const loadAll = () => {
     autoRouteEnabled.value = !!config.value.enabled;
     loadProviders();
     refreshStatus();
+    refreshTakeover();
     // 首次进入默认看今日；用户手动切过口径后，后续刷新保留其选择
     if (!statsScopeTouched.value) {
       statsScopeTouched.value = true;
@@ -180,7 +301,7 @@ const flattenSelection = (keys) => {
 
 const saveSelection = () => {
   try {
-    config.value = window.services.writeAutoRouteConfig({ selection: flattenSelection(selectionKeys.value) });
+    config.value = writeGatewayConfig({ selection: flattenSelection(selectionKeys.value) });
   } catch (e) {
     MessagePlugin.error(t('commonApp.autoRoute.saveModelsFailed', { message: e.message }));
   }
@@ -188,7 +309,7 @@ const saveSelection = () => {
 
 const onModeChange = (val) => {
   try {
-    config.value = window.services.writeAutoRouteConfig({ mode: val });
+    config.value = writeGatewayConfig({ mode: val });
     MessagePlugin.success(val === "mapping" ? t('commonApp.autoRoute.modeMappingOn') : t('commonApp.autoRoute.modeDirectOn'));
   } catch (e) {
     config.value.mode = val === "mapping" ? "direct" : "mapping";
@@ -208,7 +329,7 @@ const PRESET_ALIASES = ["flash", "plus", "pro"];
 // 每次写库都换一批新对象会让整张表重渲染，拖动/输入过程中输入框会被重建掉（丢焦点、丢半截输入）
 const saveMappings = (mappings) => {
   try {
-    const saved = window.services.writeAutoRouteConfig({ mappings });
+    const saved = writeGatewayConfig({ mappings });
     config.value = { ...saved, mappings };
   } catch (e) {
     MessagePlugin.error(t('commonApp.autoRoute.saveMappingsFailed', { message: e.message }));
@@ -493,7 +614,7 @@ const onPortChange = async (val) => {
     return;
   }
   try {
-    config.value = window.services.writeAutoRouteConfig({ port });
+    config.value = writeGatewayConfig({ port });
     portDraft.value = port;
     if (status.value.running) {
       await window.services.stopAutoRoute();
@@ -529,6 +650,8 @@ const openDispatchDialog = () => {
 
 const handleDispatch = async () => {
   if (dispatchTargets.value.length === 0) return MessagePlugin.warning(t('commonApp.autoRoute.targetRequired'));
+  // 下发有自己的结果提示，丢弃这次的统计；排队中的同步由 dispatchAutoRoute 内部先行 flush
+  cancelPendingSync();
   dispatchSubmitting.value = true;
   try {
     const results = await window.services.dispatchAutoRoute(dispatchTargets.value.map((app) => ({ app })));
@@ -547,6 +670,7 @@ const handleDispatch = async () => {
       else MessagePlugin.warning(t('commonApp.autoRoute.dispatchPartial', { label, ok: s.ok, fail: s.fail, error: s.err }));
     });
     dispatchDialog.value = false;
+    refreshTakeover();
   } catch (e) {
     MessagePlugin.error(t('commonApp.autoRoute.dispatchFailed', { message: e.message }));
   } finally {
@@ -732,6 +856,7 @@ onMounted(() => {
 onUnmounted(() => {
   window.removeEventListener("focus", reloadConfig);
   if (logTimer) clearInterval(logTimer);
+  cancelPendingSync();
   detachMappingDrag();
   detachModelDrag();
 });
@@ -985,6 +1110,41 @@ onUnmounted(() => {
       </template>
     </div>
 
+    <div class="autoroute-card autoroute-takeover">
+      <div class="autoroute-takeover-head">
+        <span class="autoroute-takeover-title">{{ t('commonApp.autoRoute.takeoverTitle') }}</span>
+        <span v-if="managedCount" class="autoroute-takeover-meta">
+          {{ t('commonApp.autoRoute.takeoverManagedCount', { count: managedCount }) }}
+          <template v-if="lastSyncAt">· {{ t('commonApp.autoRoute.takeoverLastSync', { time: formatSyncTime(lastSyncAt) }) }}</template>
+        </span>
+      </div>
+      <div v-if="lastSyncResult" class="autoroute-takeover-notice">
+        {{ lastSyncResult.failed
+          ? t('commonApp.autoRoute.takeoverSyncNoticePartial', { count: lastSyncResult.count, failed: lastSyncResult.failed })
+          : t('commonApp.autoRoute.takeoverSyncNotice', { count: lastSyncResult.count }) }}
+      </div>
+      <div v-if="takeoverRows.length === 0" class="autoroute-takeover-empty">{{ t('commonApp.autoRoute.takeoverEmpty') }}</div>
+      <template v-else>
+        <div v-for="row in takeoverRows" :key="row.app" class="autoroute-takeover-row">
+        <span class="autoroute-takeover-name">{{ row.label }}</span>
+        <Tag size="small" :theme="row.state === 'error' ? 'danger' : 'success'" variant="light">
+          {{ row.state === 'error' ? t('commonApp.autoRoute.takeoverStateError') : t('commonApp.autoRoute.takeoverStateOk') }}
+        </Tag>
+        <span class="autoroute-takeover-models">{{ t('commonApp.autoRoute.takeoverModels', { count: row.models }) }}</span>
+        <span v-if="row.state === 'error'" class="autoroute-takeover-error" :title="row.error">{{ row.error }}</span>
+        <span v-else class="autoroute-takeover-time">{{ formatSyncTime(row.at) }}</span>
+        <span class="autoroute-takeover-actions">
+          <Button v-if="row.state === 'error'" size="small" variant="text" @click="refreshTakeoverRow(row.app)">
+            <template #icon><RefreshIcon /></template> {{ t('commonApp.autoRoute.takeoverRetry') }}
+          </Button>
+          <Button size="small" variant="text" theme="danger" @click="releaseTakeover(row.app)">
+            {{ t('commonApp.autoRoute.takeoverRelease') }}
+          </Button>
+        </span>
+      </div>
+      </template>
+    </div>
+
     <div class="autoroute-card autoroute-endpoints">
       <div class="autoroute-endpoints-header" @click="endpointsExpanded = !endpointsExpanded">
         <ChevronDownIcon class="autoroute-endpoints-chevron" :class="{ 'is-expanded': endpointsExpanded }" />
@@ -1079,6 +1239,7 @@ onUnmounted(() => {
         </Tooltip>
       </template>
       <div class="autoroute-dispatch-form">
+        <div class="autoroute-dispatch-takeover-hint">{{ t('commonApp.autoRoute.dispatchTakeoverHint') }}</div>
         <CheckboxGroup v-model="dispatchTargets" class="autoroute-dispatch-agents">
           <label v-for="opt in AGENT_DISPATCH_OPTIONS" :key="opt.value" class="autoroute-dispatch-agent">
             <Checkbox :value="opt.value">{{ opt.label }}</Checkbox>

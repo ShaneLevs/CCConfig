@@ -114,6 +114,29 @@ const {
   deleteOpencodeSkill,
 } = opencode;
 
+// ==================== 网关配置写入 → 托管 Agent 自动同步 ====================
+// 网关页 / 托盘改接入模式、端口、Key、勾选模型、映射行后，托管的 agent 条目自动跟着重建。
+// 重建排进 250ms 尾随合并：输入框每按键落库一次，但只按最后一份配置重建一次。
+// 写配置本身仍立即落库并返回写后的完整配置。同步过程中 dispatch 会写 takeover 记录
+// （也是 writeAutoRouteConfig 的调用方），由 dispatch 侧的同步标志拦住重入。
+const wrapAutoRouteWrite = (write) =>
+  function (patch) {
+    let before = null;
+    try {
+      before = autoroute.readAutoRouteConfig();
+    } catch (e) {
+      before = null;
+    }
+    const after = write(patch);
+    // 同步失败不能拖垮写配置本身：agent 的接管记录会进入 error，页面提示重试
+    try {
+      dispatch.scheduleManagedAutoRouteSync(before, after);
+    } catch (e) {
+      console.error("[autoroute] 托管 Agent 自动同步排队失败:", e && e.message ? e.message : e);
+    }
+    return after;
+  };
+
 window.services = {
   getNativeId,
   // 一次性数据迁移（旧命名 ccswitch → ccconfig）：装载期已自动跑过，暴露出来供调试/测试手动触发
@@ -420,13 +443,19 @@ window.services = {
   dispatchCommonModel: dispatch.dispatchCommonModel,
   // 自动网关：本地模型代理（配置 / 启停 / 状态 / 下发）
   readAutoRouteConfig: autoroute.readAutoRouteConfig,
-  writeAutoRouteConfig: autoroute.writeAutoRouteConfig,
+  // 写配置时顺带同步「持续接管」的 agent：只在本轮同步期间不重入，
+  // 同步过程内更新 takeover 的写库不会再触发一遍同步
+  writeAutoRouteConfig: wrapAutoRouteWrite(autoroute.writeAutoRouteConfig),
   resolveAutoRouteModels: autoroute.resolveAutoRouteModels,
   startAutoRoute: autoroute.startAutoRoute,
   stopAutoRoute: autoroute.stopAutoRoute,
   setAutoRouteEnabled: autoroute.setAutoRouteEnabled,
   getAutoRouteStatus: autoroute.getAutoRouteStatus,
   dispatchAutoRoute: dispatch.dispatchAutoRoute,
+  // 立即执行排队中的托管同步（写配置后只排队，页面需要结果 / 下发前要清空队列）
+  flushAutoRouteSync: dispatch.flushAutoRouteSync,
+  getAutoRouteTakeover: dispatch.getAutoRouteTakeover,
+  releaseAutoRouteTakeover: dispatch.releaseAutoRouteTakeover,
 
   // ==================== 智能体启停 ↔ uTools 指令同步 ====================
   // 按启停状态增删各 agent 的启动命令（功能指令 + 匹配指令），详见 services/commands.js

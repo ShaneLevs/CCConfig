@@ -143,7 +143,10 @@
       "selectTargetAgent": "请选择目标 agent",
       "unknownTargetAgent": "未知目标 agent",
       "routeMappingRequired": "请先在通用配置 · 网关中添加模型映射",
-      "routeModelsRequired": "请先在通用配置 · 自动网关中勾选要接入网关的模型"
+      "routeModelsRequired": "请先在通用配置 · 自动网关中勾选要接入网关的模型",
+      "takeoverSnapshotFailed": "读取 router 状态失败：{message}",
+      "takeoverSyncFailed": "自动同步失败",
+      "takeoverReleaseFailed": "取消接管失败：{message}"
     },
     "subscription": {
       "trayTitle": "订阅用量",

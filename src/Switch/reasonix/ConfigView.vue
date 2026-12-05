@@ -11,11 +11,15 @@ import {
   CopyIcon, LockOnIcon,
 } from "tdesign-icons-vue-next";
 import ApiKeyInput from "../../components/ApiKeyInput.vue";
+import GatewayTakeoverTag from "../../components/GatewayTakeoverTag.vue";
 import { useFirstProviderExpand } from "../../composables/useFirstProviderExpand";
 import { findModelPreset, getPresetValues } from "../../utils/modelPresets";
+import { useGatewayTakeover } from "../../composables/useGatewayTakeover";
 import "./styles/ConfigView.css";
 
 const { t } = useI18n();
+// 网关下发的 router 条目可能处于「持续接管」状态：标签只渲染在 router 上
+const { refresh: refreshTakeover, isRouterEntry } = useGatewayTakeover("reasonix");
 
 const loading = ref(false);
 const warningMsg = ref("");
@@ -166,6 +170,7 @@ const copyEnvValue = (val) => {
 // ==================== 数据加载 ====================
 
 const refresh = () => {
+  refreshTakeover();
   loading.value = true;
   warningMsg.value = "";
   try {
@@ -540,6 +545,7 @@ onMounted(refresh);
             <template #header>
               <div class="reasonix-provider-header-left">
                 <span class="reasonix-provider-name">{{ p.name }}</span>
+                <GatewayTakeoverTag v-if="isRouterEntry(p.name)" :app="'reasonix'" />
                 <Tag size="small" variant="outline">{{ p.kind }}</Tag>
                 <Tag v-if="isDefaultProvider(p)" size="small" theme="warning" variant="light">{{ t("common.default") }}</Tag>
                 <span class="reasonix-model-count">{{ t("reasonix.config.modelCount", { count: p.models.length }, p.models.length) }}</span>

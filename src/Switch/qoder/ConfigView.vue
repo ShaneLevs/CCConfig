@@ -13,13 +13,17 @@ import {
   RefreshIcon, EditIcon, AddIcon, DeleteIcon, StarIcon,
 } from "tdesign-icons-vue-next";
 import ApiKeyInput from "../../components/ApiKeyInput.vue";
+import GatewayTakeoverTag from "../../components/GatewayTakeoverTag.vue";
 import ModelLimitsFields from "../../components/ModelLimitsFields.vue";
 import { useFirstProviderExpand } from "../../composables/useFirstProviderExpand";
 import { useModelPresetAutofill } from "../../composables/useModelPresetAutofill";
 import { filterModelOption, toModelAutoCompleteOptions } from "../../utils/modelOptions";
+import { useGatewayTakeover } from "../../composables/useGatewayTakeover";
 import "./styles/ConfigView.css";
 
 const { t } = useI18n();
+// 网关下发的 router 条目可能处于「持续接管」状态：标签只渲染在 router 上
+const { refresh: refreshTakeover, isRouterEntry } = useGatewayTakeover("qoder");
 const { matchedPreset, resetBaseline, apply: applyModelPreset } = useModelPresetAutofill();
 
 // 协议与思考档位枚举，与服务层 PROTOCOL_VALUES / EFFORT_VALUES 一致
@@ -50,6 +54,7 @@ const formatNumber = (n) => {
 // ==================== 数据加载 ====================
 
 const refresh = () => {
+  refreshTakeover();
   loading.value = true;
   warningMsg.value = "";
   try {
@@ -328,6 +333,7 @@ onMounted(refresh);
               <template #header>
                 <div class="qoder-provider-header-left">
                   <span class="qoder-provider-name">{{ p.baseUrl || t("qoder.config.noBaseUrl") }}</span>
+                  <GatewayTakeoverTag v-if="isRouterEntry(p.id)" :app="'qoder'" />
                   <Tag size="small" variant="outline">{{ p.protocol }}</Tag>
                   <Tag v-if="isDefaultProvider(p)" size="small" theme="warning" variant="light">{{ t("qoder.config.defaultModelTag", { model: p.model }) }}</Tag>
                   <span class="qoder-model-count">{{ t("qoder.config.modelCount", { count: p.models.length }) }}</span>

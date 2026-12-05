@@ -10,14 +10,18 @@ import {
   AddIcon, DeleteIcon,
 } from "tdesign-icons-vue-next";
 import ApiKeyInput from "../../components/ApiKeyInput.vue";
+import GatewayTakeoverTag from "../../components/GatewayTakeoverTag.vue";
 import DynamicKvEditor from "../../components/DynamicKvEditor.vue";
 import ModelLimitsFields from "../../components/ModelLimitsFields.vue";
 import { useFirstProviderExpand } from "../../composables/useFirstProviderExpand";
+import { useGatewayTakeover } from "../../composables/useGatewayTakeover";
 import { useModelPresetAutofill } from "../../composables/useModelPresetAutofill";
 import { filterModelOption, toModelAutoCompleteOptions } from "../../utils/modelOptions";
 import "./styles/ConfigView.css";
 
 const { t } = useI18n();
+// 网关下发的 router 条目可能处于「持续接管」状态：标签只在 router 上渲染
+const { refresh: refreshTakeover, isRouterEntry } = useGatewayTakeover("pi");
 const { matchedPreset, resetBaseline, apply: applyModelPreset } = useModelPresetAutofill();
 
 // Pi 官方文档支持的 API 类型
@@ -78,6 +82,8 @@ const editingModelId = ref(null);
 const editModelForm = ref({ name: '', contextWindow: 0, maxTokens: 0, reasoning: false, input: ['text'], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, compat: [] });
 
 const loadProviders = () => {
+  // 每次重读都与托管记录对账：手动保存 / 删除 router 后标签立刻消失
+  refreshTakeover();
   try {
     providers.value = window.services.getPiProviderList();
     validateConfig();
@@ -463,6 +469,7 @@ onMounted(refresh);
           <template #header>
             <div class="pi-provider-header-left">
               <span class="pi-provider-name">{{ prov.name }}</span>
+              <GatewayTakeoverTag v-if="isRouterEntry(prov.name)" :app="'pi'" />
               <Tag v-if="prov.isDefault" size="small" theme="warning" variant="light">{{ t("pi.config.defaultTag") }}</Tag>
               <Tag size="small" variant="outline">{{ prov.api || 'openai-completions' }}</Tag>
             </div>

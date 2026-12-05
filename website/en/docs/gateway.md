@@ -101,6 +101,19 @@ Dispatching writes a virtual provider named `router` pointing at the gateway, wi
 - Claude Code connects over Anthropic protocol; other supported apps get OpenAI-compatible entries.
 - Codex additionally gets a model catalog URL so it fetches `/v1/codex/models` directly.
 
+## Takeover and automatic sync
+
+After a dispatch, the apps you picked become **managed**: the gateway keeps their `router` entry up to date.
+
+- A managed app shows a "Managed by gateway" tag on its `router` provider in its config page. Hover the tag for details.
+- Later changes on the gateway page to the access mode, model selection, mapping rows (names, targets, strategy, order), port or gateway key rebuild the `router` entry of every managed app automatically; no second dispatch needed. The "Managed agents" section on the gateway page lists each managed app with its model count and last sync time, and reports "Synced automatically to N agents".
+- Automatic sync covers only those gateway settings. Changing model metadata (display name, context window and so on) in shared config still needs a manual "Dispatch to Agent".
+- Editing the `router` entry on an app's config page (URL, key, model list, deleting the entry, an import overwriting it — any source) releases that app right away: the tag disappears, later gateway changes leave it alone, and a one-time notice says "Gateway takeover released (manual edit detected)".
+- Switching the default model between already dispatched models, or enabling or disabling that provider, does not count as a manual edit. Takeover stays and those choices are preserved on the next automatic sync.
+- Dispatching manually again re-takes over: the selected apps get a fresh managed record and any earlier manual edits are overwritten. Apps you did not select stay as they are.
+- When a sync fails (file write error, unsupported protocol, app not installed), the app's tag turns into "Sync failed"; the gateway page shows the reason and offers Retry. Failures are never reported as success.
+- Gateway config and managed records are stored per computer and runtime, so the desktop app and the uTools plugin each keep their own. Both write the same app config files, so after one runtime dispatches, the other runtime's managed record no longer matches the file and is released. This is expected.
+
 ## Request log and stats
 
 The gateway page lists the last ten requests: target model, status, duration, input and output tokens, cache behavior. Mapping mode shows "alias → real model".
