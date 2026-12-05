@@ -110,6 +110,7 @@ const HANDWRITTEN_NAME_EXEMPT = new Set(['common-test-model-name', 'omp-role-mod
 
   // ===== 2. 组件结构 =====
   const component = fs.readFileSync(COMPONENT_PATH, 'utf8')
+  const vueFiles = walkVue(SRC)
 
   check('ModelLabel：主信息在次信息之前', () => {
     const template = component.slice(component.indexOf('<template>'), component.indexOf('</template>'))
@@ -151,8 +152,50 @@ const HANDWRITTEN_NAME_EXEMPT = new Set(['common-test-model-name', 'omp-role-mod
     assert.ok(/monospace/.test(m[1]), '次信息必须用等宽字体')
   })
 
+  // 主信息不得一边可收缩、一边用省略号：那会重现「最需要认出的名字先消失」。
+  // 规则块解析：取某个选择器的声明体（允许选择器出现在组合列表中）。
+  const ruleBody = (selector) => {
+    const rules = component.slice(component.indexOf('<style'))
+    const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    const m = rules.match(new RegExp('(?:^|\\n)\\s*' + escaped + '\\s*\\{([^}]*)\\}'))
+    return m ? m[1] : null
+  }
+
+  check('ModelLabel：主信息不同时具备「可收缩」与「省略号」', () => {
+    // 组件自身与任何页面样式覆盖都算：只要某个 .model-label-primary 规则块
+    // 同时可收缩（flex-shrink > 0）和带省略号，就是「主信息先让位」的旧写法回来了。
+    const offenders = []
+    for (const file of vueFiles) {
+      const rel = path.relative(ROOT, file).replace(/\\/g, '/')
+      const source = fs.readFileSync(file, 'utf8')
+      for (const match of source.matchAll(/\.model-label-primary[^{]*\{([^}]*)\}/g)) {
+        const body = match[1]
+        const shrinkable =
+          /flex:\s*\d+\s+[1-9]/.test(body) || /flex-shrink:\s*[1-9]/.test(body)
+        const ellipsis = /text-overflow:\s*ellipsis/.test(body)
+        if (shrinkable && ellipsis) offenders.push(rel)
+      }
+    }
+    assert.deepStrictEqual([...new Set(offenders)], [], '主信息不能既 flex-shrink>0 又 text-overflow: ellipsis')
+    assert.ok(!/min-width:\s*2\.5em/.test(component), '主信息不应再用 min-width: 2.5em 的「保底显字」补丁')
+  })
+
+  check('ModelLabel：row 变体允许换行，tag 变体不允许', () => {
+    const base = ruleBody('.model-label')
+    assert.ok(base, '找不到 .model-label 规则')
+    assert.ok(/flex-wrap:\s*wrap/.test(base), 'row 变体必须 flex-wrap: wrap（次信息放不下时整体换行）')
+    assert.ok(/row-gap:\s*1px/.test(base), 'row 变体换行后需要 row-gap: 1px')
+    const tag = ruleBody('.model-label--tag')
+    assert.ok(tag, '找不到 .model-label--tag 规则')
+    assert.ok(/flex-wrap:\s*nowrap/.test(tag), 'tag 变体必须 flex-wrap: nowrap（chip 不许换行）')
+    // chip 里由次信息让位：可收缩 + min-width: 0
+    const tagSecondary = ruleBody('.model-label--tag .model-label-secondary')
+    assert.ok(tagSecondary, '找不到 tag 变体的次信息规则')
+    assert.ok(/flex:\s*0\s+1\s+auto/.test(tagSecondary), 'tag 次信息必须 flex: 0 1 auto')
+    assert.ok(/min-width:\s*0/.test(tagSecondary), 'tag 次信息必须 min-width: 0')
+  })
+
   // ===== 3. 采用率 =====
-  const vueFiles = walkVue(SRC)
 
   check('所有模型列表页都 import 了 ModelLabel', () => {
     const missing = []

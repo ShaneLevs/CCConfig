@@ -30,7 +30,8 @@
   align-items: center;
   gap: 6px;
   min-width: 0;
-  max-width: 62%;
+  /* 放下最长的一对（显示名 + ID 约 426px + 间隙）；更窄时 ModelLabel 内部换行兜底 */
+  max-width: 72%;
   overflow: hidden;
   flex: 0 0 auto;
 }
