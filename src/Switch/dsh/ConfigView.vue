@@ -24,7 +24,7 @@ import { useFirstProviderExpand } from "../../composables/useFirstProviderExpand
 import { useModelPresetAutofill } from "../../composables/useModelPresetAutofill";
 import { filterModelOption, toModelAutoCompleteOptions } from "../../utils/modelOptions";
 import { useGatewayTakeover } from "../../composables/useGatewayTakeover";
-import { modelBrandById } from "../../utils/modelBrands";
+import { modelBrandFor } from "../../utils/modelBrands";
 import BrandMark from "../../components/BrandMark.vue";
 import ModelLabel from "../../components/ModelLabel.vue";
 import "./styles/ConfigView.css";
@@ -76,6 +76,13 @@ const expandedList = ref([]);
 useFirstProviderExpand(providers, expandedList, (p) => p.route);
 
 const providerOf = (route) => providers.value.find((p) => p.route === route) || null;
+
+// 模型行图标：预设未命中时继承所属供应商品牌。DSH 的 Base URL 字段是 baseURL（大写），
+// 官方渠道没有供应商记录，用固定的渠道名 + 实际生效的 Base URL。
+const officialProvider = computed(() => ({
+  name: "DeepSeek 官方",
+  baseURL: (official.value && official.value.baseURL) || DEFAULT_BASE_URL,
+}));
 
 const formatNumber = (n) => {
   if (!n) return "";
@@ -540,7 +547,7 @@ onMounted(refresh);
             </div>
             <div class="dsh-model-tags">
               <span v-for="m in official.models" :key="m.modelId" class="dsh-model-tag">
-                <BrandMark :brand="modelBrandById(m.modelId)" :name="m.name || m.modelId" :size="12" class="dsh-model-mark" />
+                <BrandMark :brand="modelBrandFor(m.modelId, officialProvider)" :name="m.name || m.modelId" :size="12" class="dsh-model-mark" />
                 <ModelLabel :model="m" id-field="modelId" variant="tag" />
                 <span v-if="m.contextWindow" class="dsh-model-tag-sub">{{ formatNumber(m.contextWindow) }}</span>
                 <span v-if="m.image" class="dsh-model-tag-sub">{{ t("dsh.config.image") }}</span>
@@ -633,7 +640,7 @@ onMounted(refresh);
                   </div>
                   <div class="dsh-model-tags">
                     <span v-for="m in p.models" :key="m.modelId" class="dsh-model-tag">
-                      <BrandMark :brand="modelBrandById(m.modelId)" :name="m.name || m.modelId" :size="12" class="dsh-model-mark" />
+                      <BrandMark :brand="modelBrandFor(m.modelId, p)" :name="m.name || m.modelId" :size="12" class="dsh-model-mark" />
                       <ModelLabel :model="m" id-field="modelId" variant="tag" />
                       <span v-if="m.contextWindow" class="dsh-model-tag-sub">{{ formatNumber(m.contextWindow) }}</span>
                       <span v-if="m.image" class="dsh-model-tag-sub">{{ t("dsh.config.image") }}</span>

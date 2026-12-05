@@ -19,7 +19,7 @@ import { useFirstProviderExpand } from "../../composables/useFirstProviderExpand
 import { useModelPresetAutofill } from "../../composables/useModelPresetAutofill";
 import { filterModelOption, toModelAutoCompleteOptions } from "../../utils/modelOptions";
 import { useGatewayTakeover } from "../../composables/useGatewayTakeover";
-import { modelBrandById } from "../../utils/modelBrands";
+import { modelBrandFor } from "../../utils/modelBrands";
 import BrandMark from "../../components/BrandMark.vue";
 import ModelLabel from "../../components/ModelLabel.vue";
 import "./styles/ConfigView.css";
@@ -387,7 +387,7 @@ onMounted(refresh);
                     </div>
                     <div class="qoder-model-tags">
                       <span v-for="m in p.models" :key="m.model" class="qoder-model-tag">
-                        <BrandMark :brand="modelBrandById(m.model)" :name="m.displayName || m.model" :size="12" class="qoder-model-mark" />
+                        <BrandMark :brand="modelBrandFor(m.model, p)" :name="m.displayName || m.model" :size="12" class="qoder-model-mark" />
                         <ModelLabel :model="m" id-field="model" name-field="displayName" variant="tag" />
                         <span v-if="m.contextWindow" class="qoder-model-tag-sub">{{ formatNumber(m.contextWindow) }}</span>
                         <span v-if="m.vision" class="qoder-model-tag-sub">{{ t("qoder.config.vision") }}</span>

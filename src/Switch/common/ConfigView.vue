@@ -18,7 +18,7 @@ import ModelLabel from "../../components/ModelLabel.vue";
 import BatchAddModelsDialog from "./components/BatchAddModelsDialog.vue";
 import DispatchDialog from "./components/DispatchDialog.vue";
 import { formatNumber } from "../../utils/format";
-import { modelBrandById, providerBrand, providerPickerOptions } from "../../utils/modelBrands";
+import { modelBrandFor, providerBrand, providerPickerOptions } from "../../utils/modelBrands";
 import { MODEL_API_TYPE_OPTIONS } from "../../constants";
 import { useFirstProviderExpand } from "../../composables/useFirstProviderExpand";
 import "./styles/ConfigView.css";
@@ -38,7 +38,7 @@ const MODALITY_LABEL_KEYS = {
 const modalityLabel = (value) => (MODALITY_LABEL_KEYS[value] ? t(MODALITY_LABEL_KEYS[value]) : value);
 
 // 模型行图标：按预设表识别作者（Claude → Anthropic、GLM → Zhipu）；认不出时不显示。
-const modelMark = (model) => modelBrandById(model && model.id);
+const modelMark = (model, provider) => modelBrandFor(model && model.id, provider);
 
 // 供应商行图标：名字 / Base URL 命中 models.dev 的品牌时显示，自建中转这类认不出的留空。
 const providerMark = (provider) =>
@@ -604,7 +604,7 @@ onMounted(refresh);
               </Space>
             </div>
             <div class="common-model-item" v-for="m in prov.models" :key="m.id">
-              <BrandMark :brand="modelMark(m)" :name="m.name || m.id" :size="16" class="common-model-mark" />
+              <BrandMark :brand="modelMark(m, prov)" :name="m.name || m.id" :size="16" class="common-model-mark" />
               <div class="common-model-info">
                 <ModelLabel :model="m" copyable :copy-title="t('commonApp.config.clickToCopy')" @copy="copyText" />
                 <Tag v-if="m.reasoning" size="small" theme="warning" variant="light">{{ t('commonApp.config.reasoningTag') }}</Tag>

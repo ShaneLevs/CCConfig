@@ -15,7 +15,7 @@ import { useFirstProviderExpand } from "../../composables/useFirstProviderExpand
 import { useModelPresetAutofill } from "../../composables/useModelPresetAutofill";
 import { filterModelOption, toModelAutoCompleteOptions } from "../../utils/modelOptions";
 import { useGatewayTakeover } from "../../composables/useGatewayTakeover";
-import { modelBrandById } from "../../utils/modelBrands";
+import { modelBrandFor } from "../../utils/modelBrands";
 import BrandMark from "../../components/BrandMark.vue";
 import ModelLabel from "../../components/ModelLabel.vue";
 import "./styles/ConfigView.css";
@@ -509,7 +509,7 @@ onMounted(refresh);
                   </div>
                   <div class="kimi-model-tags">
                     <span v-for="m in providerModels(p.name)" :key="m.alias" class="kimi-model-tag">
-                      <BrandMark :brand="modelBrandById(m.alias)" :name="m.displayName || m.alias" :size="12" class="kimi-model-mark" />
+                      <BrandMark :brand="modelBrandFor(m.alias, p)" :name="m.displayName || m.alias" :size="12" class="kimi-model-mark" />
                       <ModelLabel :model="m" id-field="alias" name-field="displayName" :extra-id-fields="['model']" variant="tag" />
                       <span v-if="m.maxContextSize" class="kimi-model-tag-sub">{{ formatNumber(m.maxContextSize) }}</span>
                       <Tag v-if="defaultModel === m.alias" size="small" theme="success" variant="light">{{ t("common.default") }}</Tag>

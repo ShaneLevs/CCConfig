@@ -28,7 +28,7 @@ import GatewayTakeoverTag from "../../components/GatewayTakeoverTag.vue";
 import OcProviderDialog from "./components/OcProviderDialog.vue";
 import { useFirstProviderExpand } from "../../composables/useFirstProviderExpand";
 import { useGatewayTakeover } from "../../composables/useGatewayTakeover";
-import { modelBrandById } from "../../utils/modelBrands";
+import { modelBrandFor } from "../../utils/modelBrands";
 import BrandMark from "../../components/BrandMark.vue";
 import ModelLabel from "../../components/ModelLabel.vue";
 import "./styles/ConfigView.css";
@@ -101,6 +101,11 @@ const providerList = computed(() => {
 });
 
 useFirstProviderExpand(providerList, expandedProviders);
+
+// 模型行图标：OpenCode 的供应商名在 id / name 上，Base URL 在 options.baseURL。
+// 预设未命中时按「这个供应商自己的」品牌词兜底，认不出就留空。
+const modelMark = (m, provider) =>
+  modelBrandFor(m.id, { name: provider.name || provider.id, baseUrl: provider.options?.baseURL });
 
 // ==================== Helpers ====================
 
@@ -613,7 +618,7 @@ onMounted(() => {
               </div>
               <div v-if="!provider.models.length" class="oc-models-empty">{{ t("opencode.config.noModels") }}</div>
               <div v-else class="oc-model-item" v-for="m in provider.models" :key="m.id">
-                <BrandMark :brand="modelBrandById(m.id)" :name="m.name || m.id" :size="14" class="oc-model-mark" />
+                <BrandMark :brand="modelMark(m, provider)" :name="m.name || m.id" :size="14" class="oc-model-mark" />
                 <div class="oc-model-info">
                   <ModelLabel :model="m" />
                   <Tag v-if="m.reasoning" size="small" theme="warning" variant="light">{{ t("opencode.config.reasoning") }}</Tag>
