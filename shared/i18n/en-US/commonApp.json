@@ -398,7 +398,7 @@
         "scan_failed": "The background session scan failed — try again later"
       },
       "scanFailedHint": "The browser scan did not finish this time (timeout or background process error). Click \"Read again\" to retry.",
-      "keychainPrompt": "An encrypted session was found but the decryption key was not available: click Allow in the macOS keychain dialog, then click \"Read again\".",
+      "keychainHint": "An encrypted session was found but the decryption key was not available: click Allow in the macOS keychain dialog, then click \"Read again\".",
       "appBoundHint": "This browser uses app-bound encryption (Chrome 127+) which cannot be read. Sign in with another browser, or use \"Choose folder\" to point at a different profile.",
       "unsupportedHint": "This environment cannot read browser databases (Node 22.5+ required), so the session cannot be read automatically.",
       "dirButton": "Choose folder",
