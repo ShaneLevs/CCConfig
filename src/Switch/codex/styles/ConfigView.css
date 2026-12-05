@@ -73,6 +73,7 @@
 .codex-model-list { display: flex; flex-direction: column; }
 .codex-model-item { display: flex; align-items: center; gap: 12px; padding: 6px 8px; border-radius: var(--td-radius-default); }
 .codex-model-item:hover { background: var(--td-bg-color-container-hover); }
+.codex-model-mark { margin-right: -4px; }
 .codex-model-info { display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; flex: 1; }
 .codex-model-name { font-size: 13px; color: var(--td-text-color-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .codex-model-meta { font-size: 11px; color: var(--td-text-color-placeholder); white-space: nowrap; }

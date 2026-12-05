@@ -18,6 +18,8 @@ import { useFirstProviderExpand } from "../../composables/useFirstProviderExpand
 import { useModelPresetAutofill } from "../../composables/useModelPresetAutofill";
 import { filterModelOption, toModelAutoCompleteOptions } from "../../utils/modelOptions";
 import { useGatewayTakeover } from "../../composables/useGatewayTakeover";
+import { modelBrandById } from "../../utils/modelBrands";
+import BrandMark from "../../components/BrandMark.vue";
 import "./styles/ConfigView.css";
 
 const { t } = useI18n();
@@ -418,6 +420,7 @@ onMounted(refresh);
                     </div>
                     <div class="minimax-model-tags">
                       <span v-for="m in p.models" :key="m.id" class="minimax-model-tag">
+                        <BrandMark :brand="modelBrandById(m.id)" :name="m.name || m.id" :size="12" class="minimax-model-mark" />
                         <span class="minimax-model-tag-name">{{ m.id }}</span>
                         <span v-if="m.name && m.name !== m.id" class="minimax-model-tag-sub">{{ m.name }}</span>
                         <span v-if="m.contextWindow" class="minimax-model-tag-sub">{{ formatNumber(m.contextWindow) }}</span>

@@ -7,6 +7,7 @@ import {
 import { AddIcon, RefreshIcon, DeleteIcon } from "tdesign-icons-vue-next";
 import ClaudeModelFieldRow from "./ClaudeModelFieldRow.vue";
 import ClaudeEnvPresetEditor from "./ClaudeEnvPresetEditor.vue";
+import { modelBrandById } from "../../../utils/modelBrands";
 
 // claude 新建/编辑配置弹窗：基础配置（Key/URL/认证方式/6 个模型字段，防抖拉取模型候选、
 // [1m] 后缀同步）与 env 其他字段两个页签。表单状态由本组件持有，保存时把
@@ -75,7 +76,8 @@ const loadModelCandidates = async () => {
     // 请求期间 URL 已变化 → 丢弃过期结果
     if ((formData.value.baseUrl || '').trim() !== baseUrl) return;
     const ids = [...new Set((models || []).map(m => m.id).filter(Boolean))];
-    modelCandidates.value = ids.map(id => ({ label: id, value: id }));
+    // 带 text：AutoComplete 的候选项按 text 过滤 / 回填，label 只负责展示。
+    modelCandidates.value = ids.map(id => ({ text: id, label: id, value: id, brand: modelBrandById(id) }));
   } catch {
     // 获取失败静默保持为空，不打断编辑
     if ((formData.value.baseUrl || '').trim() === baseUrl) modelCandidates.value = [];

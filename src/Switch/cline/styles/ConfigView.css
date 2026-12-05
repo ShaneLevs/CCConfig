@@ -63,6 +63,7 @@
   transition: background 0.15s;
 }
 .cline-model-item:hover { background: var(--td-bg-color-container-hover); }
+.cline-model-mark { margin-right: -2px; }
 .cline-model-info { display: flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: wrap; }
 .cline-model-name { font-size: 13px; color: var(--td-text-color-primary); word-break: break-all; }
 .cline-model-sub { font-size: 11px; color: var(--td-text-color-placeholder); word-break: break-all; }

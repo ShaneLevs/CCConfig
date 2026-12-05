@@ -24,6 +24,8 @@ import ModelLimitsFields from "../../components/ModelLimitsFields.vue";
 import { useFirstProviderExpand } from "../../composables/useFirstProviderExpand";
 import { useModelPresetAutofill } from "../../composables/useModelPresetAutofill";
 import { useGatewayTakeover } from "../../composables/useGatewayTakeover";
+import { modelBrandById } from "../../utils/modelBrands";
+import BrandMark from "../../components/BrandMark.vue";
 import "./styles/ConfigView.css";
 
 const { t } = useI18n();
@@ -497,6 +499,7 @@ onMounted(() => setTimeout(refresh, 50));
                   <div v-else class="cline-model-list">
                     <div v-for="m in p.models" :key="m.id" class="cline-model-item">
                       <div class="cline-model-info">
+                        <BrandMark :brand="modelBrandById(m.id)" :name="m.name || m.id" :size="14" class="cline-model-mark" />
                         <span class="cline-model-name">{{ m.id }}</span>
                         <span v-if="m.name && m.name !== m.id" class="cline-model-sub">{{ m.name }}</span>
                         <span v-if="m.contextWindow" class="cline-model-sub">{{ formatNumber(m.contextWindow) }} ctx</span>

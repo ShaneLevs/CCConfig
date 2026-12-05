@@ -27,6 +27,8 @@ import { useFirstProviderExpand } from "../../composables/useFirstProviderExpand
 import { useModelPresetAutofill } from "../../composables/useModelPresetAutofill";
 import { filterModelOption, toModelAutoCompleteOptions } from "../../utils/modelOptions";
 import { useGatewayTakeover } from "../../composables/useGatewayTakeover";
+import { modelBrandById } from "../../utils/modelBrands";
+import BrandMark from "../../components/BrandMark.vue";
 import "./styles/ConfigView.css";
 
 const { t } = useI18n();
@@ -489,6 +491,7 @@ onMounted(refresh);
                     <div v-else class="grok-model-list">
                       <div v-for="m in p.models" :key="m.key" class="grok-model-item">
                         <div class="grok-model-info">
+                          <BrandMark :brand="modelBrandById(m.key)" :name="m.name || m.key" :size="14" class="grok-model-mark" />
                           <span class="grok-model-name">{{ m.key }}</span>
                           <span v-if="m.model && m.model !== m.key" class="grok-model-sub mono">{{ m.model }}</span>
                           <span v-if="m.name && m.name !== m.key" class="grok-model-sub">{{ m.name }}</span>

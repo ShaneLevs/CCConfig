@@ -15,6 +15,8 @@ import { useFirstProviderExpand } from "../../composables/useFirstProviderExpand
 import { useModelPresetAutofill } from "../../composables/useModelPresetAutofill";
 import { filterModelOption, toModelAutoCompleteOptions } from "../../utils/modelOptions";
 import { useGatewayTakeover } from "../../composables/useGatewayTakeover";
+import { modelBrandById } from "../../utils/modelBrands";
+import BrandMark from "../../components/BrandMark.vue";
 import "./styles/ConfigView.css";
 
 const { t } = useI18n();
@@ -506,6 +508,7 @@ onMounted(refresh);
                   </div>
                   <div class="kimi-model-tags">
                     <span v-for="m in providerModels(p.name)" :key="m.alias" class="kimi-model-tag">
+                      <BrandMark :brand="modelBrandById(m.alias)" :name="m.displayName || m.alias" :size="12" class="kimi-model-mark" />
                       <span class="kimi-model-tag-name">{{ m.alias }}</span>
                       <span v-if="m.displayName" class="kimi-model-tag-sub">{{ m.displayName }}</span>
                       <span v-if="m.model && m.model !== m.alias" class="kimi-model-tag-sub">{{ m.model }}</span>

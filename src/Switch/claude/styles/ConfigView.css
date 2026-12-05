@@ -154,6 +154,8 @@
 .auth-var-group .t-radio-button + .t-radio-button { margin-left: 8px; }
 .form-item .required { color: var(--td-error-color); }
 .model-1m-checkbox { font-size: 12px; white-space: nowrap; margin-right: -4px; max-width: 50px; }
+.claude-model-option { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.claude-model-option-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .model-1m-checkbox .t-checkbox__label { font-size: 12px; font-family: monospace; padding-left: 2px; }
 .dialog-footer { display: flex; justify-content: space-between; align-items: center; }
 .dialog-footer-right { display: flex; gap: 8px; }

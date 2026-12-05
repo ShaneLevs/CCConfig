@@ -53,6 +53,7 @@
   transition: border-color 0.15s;
 }
 .reasonix-model-tag:hover { border-color: var(--td-brand-color); }
+.reasonix-model-mark { margin-right: -2px; }
 .reasonix-model-tag-name { font-size: 12px; color: var(--td-text-color-primary); }
 .reasonix-model-tag-star { cursor: pointer; color: var(--td-warning-color); display: flex; align-items: center; padding: 2px; border-radius: var(--td-radius-small); }
 .reasonix-model-tag-star:hover { color: var(--td-warning-color); background: var(--td-warning-color-1); }

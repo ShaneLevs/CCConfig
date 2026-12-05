@@ -28,6 +28,8 @@ import GatewayTakeoverTag from "../../components/GatewayTakeoverTag.vue";
 import OcProviderDialog from "./components/OcProviderDialog.vue";
 import { useFirstProviderExpand } from "../../composables/useFirstProviderExpand";
 import { useGatewayTakeover } from "../../composables/useGatewayTakeover";
+import { modelBrandById } from "../../utils/modelBrands";
+import BrandMark from "../../components/BrandMark.vue";
 import "./styles/ConfigView.css";
 
 const { t } = useI18n();
@@ -610,6 +612,7 @@ onMounted(() => {
               </div>
               <div v-if="!provider.models.length" class="oc-models-empty">{{ t("opencode.config.noModels") }}</div>
               <div v-else class="oc-model-item" v-for="m in provider.models" :key="m.id">
+                <BrandMark :brand="modelBrandById(m.id)" :name="m.name || m.id" :size="14" class="oc-model-mark" />
                 <div class="oc-model-info">
                   <span class="oc-model-name">{{ m.name }}</span>
                   <Tag v-if="m.reasoning" size="small" theme="warning" variant="light">{{ t("opencode.config.reasoning") }}</Tag>

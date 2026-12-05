@@ -2,6 +2,7 @@
 import { useI18n } from "vue-i18n";
 import { AutoComplete, Checkbox, Tooltip } from "tdesign-vue-next";
 import { findModelPreset, getPresetValues } from "../../../utils/modelPresets";
+import BrandMark from "../../../components/BrandMark.vue";
 
 // claude 配置表单的模型输入行：AutoComplete 候选 + 「1m」百万上下文后缀复选框。
 const props = defineProps({
@@ -37,6 +38,12 @@ const onModelBlur = (event) => {
       @change="onInput"
       @blur="onModelBlur"
     >
+      <template #option="{ option }">
+        <span class="claude-model-option">
+          <BrandMark :brand="option.brand" :size="14" class="claude-model-option-mark" />
+          <span class="claude-model-option-text">{{ option.text }}</span>
+        </span>
+      </template>
       <template #suffix>
         <Tooltip :content="t('claude.modelField.oneMHint')">
           <Checkbox

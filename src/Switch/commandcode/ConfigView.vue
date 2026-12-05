@@ -24,6 +24,8 @@ import DynamicKvEditor from "../../components/DynamicKvEditor.vue";
 import { useFirstProviderExpand } from "../../composables/useFirstProviderExpand";
 import { useModelPresetAutofill } from "../../composables/useModelPresetAutofill";
 import { useGatewayTakeover } from "../../composables/useGatewayTakeover";
+import { modelBrandById } from "../../utils/modelBrands";
+import BrandMark from "../../components/BrandMark.vue";
 import "./styles/ConfigView.css";
 
 const { t } = useI18n();
@@ -448,6 +450,7 @@ onMounted(refresh);
                   <div v-else class="commandcode-model-list">
                     <div v-for="m in p.models" :key="m.id" class="commandcode-model-item">
                       <div class="commandcode-model-info">
+                        <BrandMark :brand="modelBrandById(m.id)" :name="m.name || m.id" :size="14" class="commandcode-model-mark" />
                         <span class="commandcode-model-name">{{ m.name || m.id }}</span>
                         <span v-if="m.name && m.name !== m.id" class="commandcode-model-sub mono">{{ m.id }}</span>
                         <span v-if="m.contextWindow" class="commandcode-model-sub">{{ formatNumber(m.contextWindow) }} ctx</span>

@@ -51,6 +51,7 @@
   transition: background 0.15s;
 }
 .commandcode-model-item:hover { background: var(--td-bg-color-container-hover); }
+.commandcode-model-mark { margin-right: -2px; }
 .commandcode-model-info { display: flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: wrap; }
 .commandcode-model-name { font-size: 13px; color: var(--td-text-color-primary); word-break: break-all; }
 .commandcode-model-sub { font-size: 11px; color: var(--td-text-color-placeholder); word-break: break-all; }
