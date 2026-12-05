@@ -65,22 +65,53 @@ const takeoverRows = computed(() =>
 );
 const managedCount = computed(() => takeoverRows.value.filter((r) => r.state === 'ok').length);
 
-// 网关配置写入 + 自动同步结果统计：只统计「写之前就在托管中」的 app，
-// 本次写配置顺带新接管的 app 不算进「已自动同步」提示
-const writeGatewayConfig = (patch) => {
-  const before = takeoverInfo.value.apps || {};
-  const saved = window.services.writeAutoRouteConfig(patch);
+// 网关配置写入 + 自动同步结果统计：写配置立即落库，agent 重建由 preload 合并 250ms 后统一执行。
+// 页面不驱动重建，只在合并窗口结束后比对托管记录的 at：变化的 app 就是这一轮被重建的，
+// 所以连续按键只计一次，提示文案与真实重建次数一致。
+const AUTO_ROUTE_SYNC_SETTLE_MS = 400;
+let syncSettleTimer = null;
+let syncBaseline = null;
+
+const takeSyncBaseline = () => {
+  const snapshot = {};
+  for (const [app, record] of Object.entries(takeoverInfo.value.apps || {})) {
+    snapshot[app] = { at: Number(record.at) || 0, state: record.state };
+  }
+  return snapshot;
+};
+
+const settleSyncResult = () => {
+  syncSettleTimer = null;
+  const baseline = syncBaseline;
+  syncBaseline = null;
   refreshTakeover();
-  const after = takeoverInfo.value.apps || {};
+  if (!baseline) return;
   let synced = 0;
   let failed = 0;
-  for (const [app, record] of Object.entries(after)) {
-    const prev = before[app];
+  for (const [app, record] of Object.entries(takeoverInfo.value.apps || {})) {
+    const prev = baseline[app];
     if (!prev || prev.state !== 'ok') continue;
     if (record.state === 'error') failed += 1;
-    else if ((Number(record.at) || 0) > (Number(prev.at) || 0)) synced += 1;
+    else if ((Number(record.at) || 0) > prev.at) synced += 1;
   }
   if (synced || failed) lastSyncResult.value = { count: synced, failed, at: Date.now() };
+};
+
+// 手动下发 / 离开页面时丢弃这次的统计：下发有自己的结果提示，也不必再等一轮
+const cancelPendingSync = () => {
+  if (syncSettleTimer) {
+    clearTimeout(syncSettleTimer);
+    syncSettleTimer = null;
+  }
+  syncBaseline = null;
+};
+
+const writeGatewayConfig = (patch) => {
+  // 写配置立即落库并返回写后的完整配置；连续按键只会在停下后统计一次
+  if (!syncBaseline) syncBaseline = takeSyncBaseline();
+  const saved = window.services.writeAutoRouteConfig(patch);
+  if (syncSettleTimer) clearTimeout(syncSettleTimer);
+  syncSettleTimer = setTimeout(settleSyncResult, AUTO_ROUTE_SYNC_SETTLE_MS);
   return saved;
 };
 
@@ -619,6 +650,8 @@ const openDispatchDialog = () => {
 
 const handleDispatch = async () => {
   if (dispatchTargets.value.length === 0) return MessagePlugin.warning(t('commonApp.autoRoute.targetRequired'));
+  // 下发有自己的结果提示，丢弃这次的统计；排队中的同步由 dispatchAutoRoute 内部先行 flush
+  cancelPendingSync();
   dispatchSubmitting.value = true;
   try {
     const results = await window.services.dispatchAutoRoute(dispatchTargets.value.map((app) => ({ app })));
@@ -823,6 +856,7 @@ onMounted(() => {
 onUnmounted(() => {
   window.removeEventListener("focus", reloadConfig);
   if (logTimer) clearInterval(logTimer);
+  cancelPendingSync();
   detachMappingDrag();
   detachModelDrag();
 });

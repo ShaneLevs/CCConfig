@@ -1817,6 +1817,8 @@ const writeTakeoverRecords = (updates) => {
 };
 
 const dispatchAutoRoute = (targets) => {
+  // 先执行排队中的自动同步：手动下发与待执行的重建交错会互相覆盖 agent 配置
+  flushAutoRouteSync();
   const config = autoroute.readAutoRouteConfig();
   const enabled = autoroute.resolveAutoRouteModels(config);
   if (!enabled.length)
@@ -1983,24 +1985,99 @@ const syncManagedAutoRoute = (before, after) => {
   let resolvable = [];
   try { resolvable = autoroute.resolveAutoRouteModels(after || {}); } catch (e) { resolvable = []; }
   if (!resolvable.length) return outcome;
-  const takeover = (after && after.takeover) || {};
+  // 用当前库里的托管记录，而不是排队时捕获的那份：排队期间被取消接管的 app 不该被重建
+  let live = null;
+  try { live = autoroute.readAutoRouteConfig().takeover; } catch (e) { live = null; }
+  const takeover = live && typeof live === 'object' ? live : ((after && after.takeover) || {});
   const managed = Object.keys(takeover).filter((app) => takeover[app] && takeover[app].state === 'ok');
-  for (const app of managed) {
-    try {
-      const results = dispatchAutoRoute([{ app }]);
-      if (results.length > 0 && results.every((r) => r.ok)) outcome.synced += 1;
-      else {
-        const first = results.find((r) => !r.ok);
-        outcome.failed.push({ app, error: (first && first.message) || t('service.dispatch.takeoverSyncFailed') });
+  autoRouteSyncRunning += 1;
+  try {
+    for (const app of managed) {
+      try {
+        const results = dispatchAutoRoute([{ app }]);
+        if (results.length > 0 && results.every((r) => r.ok)) outcome.synced += 1;
+        else {
+          const first = results.find((r) => !r.ok);
+          outcome.failed.push({ app, error: (first && first.message) || t('service.dispatch.takeoverSyncFailed') });
+        }
+      } catch (e) {
+        // dispatchAutoRoute 自身抛错（如模型被删空）：把该 app 标为同步失败，UI 可重试
+        const message = e && e.message ? e.message : String(e);
+        outcome.failed.push({ app, error: message });
+        writeTakeoverRecords({ [app]: takeoverError(app, message, takeover[app].models) });
       }
-    } catch (e) {
-      // dispatchAutoRoute 自身抛错（如模型被删空）：把该 app 标为同步失败，UI 可重试
-      const message = e && e.message ? e.message : String(e);
-      outcome.failed.push({ app, error: message });
-      writeTakeoverRecords({ [app]: takeoverError(app, message, takeover[app].models) });
     }
+  } finally {
+    autoRouteSyncRunning -= 1;
   }
   return outcome;
+};
+
+// ==================== 托管同步的尾随合并（debounce） ====================
+// 网关页的映射名 / 端口输入框每按键落库一次（既有行为），若每次落库都重建 15 个 agent，
+// 一次改名会写几十份配置文件。这里只合并「重建 agent」这一步：写配置照旧立即落库并返回，
+// 250ms 内的多次写只按最后一份配置重建一次。
+const AUTO_ROUTE_SYNC_DEBOUNCE_MS = 250;
+let pendingSync = null; // { before, after, changed, timer }
+let autoRouteSyncRunning = 0; // > 0 表示正在同步（同步中的写库不再排队）
+// 实际执行过多少次托管重建（合并窗口的验收口径；不参与业务逻辑）
+let autoRouteSyncRuns = 0;
+
+const getAutoRouteSyncRuns = () => autoRouteSyncRuns;
+
+// 排队：已有待执行任务时只替换内容并重新计时（尾随合并 = 最后一次写之后 250ms 执行一次）
+const scheduleManagedAutoRouteSync = (before, after) => {
+  if (autoRouteSyncRunning > 0) return; // 同步过程内写 takeover 记录：不排队
+  const changed = autoRouteSyncFieldsChanged(before, after);
+  const pending = pendingSync;
+  if (pending) {
+    if (pending.timer) {
+      clearTimeout(pending.timer);
+      pending.timer = null;
+    }
+    pending.before = pending.before || before;
+    pending.after = after;
+    pending.changed = pending.changed || changed;
+  } else {
+    pendingSync = { before, after, changed, timer: null };
+  }
+  if (!pendingSync.changed) {
+    // 这一轮写没动同步字段：没有要重建的内容，直接清掉排队避免空转
+    clearPendingAutoRouteSync();
+    return;
+  }
+  const timer = setTimeout(flushAutoRouteSync, AUTO_ROUTE_SYNC_DEBOUNCE_MS);
+  // 定时器不阻止进程退出：冒烟测试 / 脚本跑完不会因为待执行合并而挂住
+  if (typeof timer.unref === 'function') timer.unref();
+  pendingSync.timer = timer;
+};
+
+const clearPendingAutoRouteSync = () => {
+  const pending = pendingSync;
+  pendingSync = null;
+  if (pending && pending.timer) {
+    clearTimeout(pending.timer);
+    pending.timer = null;
+  }
+};
+
+// 立即执行尚未执行的同步，返回 { synced, failed }；没有待执行任务时返回零值。
+// 调用点：dispatchAutoRoute 开头（手动下发前清空队列，避免与排队中的同步交错）；
+// 渲染层与测试也可经 window.services.flushAutoRouteSync 主动触发。
+const flushAutoRouteSync = () => {
+  if (autoRouteSyncRunning > 0) return { synced: 0, failed: [] };
+  const pending = pendingSync;
+  if (!pending) return { synced: 0, failed: [] };
+  clearPendingAutoRouteSync();
+  if (!pending.changed) return { synced: 0, failed: [] };
+  autoRouteSyncRuns += 1;
+  try {
+    return syncManagedAutoRoute(pending.before, pending.after);
+  } catch (e) {
+    // 同步失败不能拖垮调用方（写配置 / 下发）：错误已在记录里体现
+    console.error('[dispatch] 托管 Agent 自动同步失败:', e && e.message ? e.message : e);
+    return { synced: 0, failed: [] };
+  }
 };
 
 // 读取托管状态。不带 app 时只返回记录清单（不读任何 agent 文件）；
@@ -2095,6 +2172,9 @@ module.exports = {
   dispatchAutoRoute,
   // 持续接管：网关配置变化自动重建 / 读取托管状态 / 取消接管
   syncManagedAutoRoute,
+  scheduleManagedAutoRouteSync,
+  flushAutoRouteSync,
+  getAutoRouteSyncRuns,
   getAutoRouteTakeover,
   releaseAutoRouteTakeover,
   fingerprintOf,

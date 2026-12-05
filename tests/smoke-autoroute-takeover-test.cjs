@@ -77,6 +77,14 @@ const ok = (cond, name) => {
 }
 const eq = (a, b, name) => ok(JSON.stringify(a) === JSON.stringify(b), `${name}（got=${JSON.stringify(a)} want=${JSON.stringify(b)}）`)
 
+// 写配置后立即执行排队中的托管同步：写配置本身 250ms 内只排队一次，重建由 flush 触发
+const flush = () => SVC.flushAutoRouteSync()
+const writeConfig = (patch) => {
+  const saved = SVC.writeAutoRouteConfig(patch)
+  flush()
+  return saved
+}
+
 const ALL_APPS = ['claude', 'opencode', 'pi', 'omp', 'reasonix', 'codex', 'kimi', 'minimax', 'qoder', 'zcode', 'hermes', 'dsh', 'grok', 'cline', 'commandcode']
 
 // ==================== 网关配置与主数据 ====================
@@ -159,7 +167,7 @@ console.log('2. 网关改模型勾选后自动同步')
 const beforeSelectionAt = gatewayConfig().takeover.pi.at
 // 主数据先落库：网关只下发「当前通用库里真实存在」的模型
 writeCommonProviders([makeProvider(['m-a', 'm-b', 'm-c', 'm-d'])])
-SVC.writeAutoRouteConfig({ selection: ['m-b', 'm-c', 'm-d'].map((id) => ({ provider: 'gw-upstream', modelId: id })) })
+writeConfig({ selection: ['m-b', 'm-c', 'm-d'].map((id) => ({ provider: 'gw-upstream', modelId: id })) })
 eq(pi.readPiModels().providers.router.models.map((m) => m.id), ['m-b', 'm-c', 'm-d'], 'pi：router 模型随网关勾选自动变化')
 ok(gatewayConfig().takeover.pi.at > beforeSelectionAt, 'pi：托管记录时间戳被刷新')
 ok(SVC.getAutoRouteTakeover('pi').app.state === 'ok', 'pi：自动同步后仍是 ok')
@@ -167,7 +175,7 @@ eq(Object.keys(opencode.readOpencodeConfig().provider.router.models), ['m-b', 'm
 
 // 映射模式：改映射行也自动同步，且顺序 = 映射行顺序
 console.log('2b. 改成映射模式 + 重排映射行')
-SVC.writeAutoRouteConfig({
+writeConfig({
   mode: 'mapping',
   mappings: [
     { alias: 'pro', models: [{ provider: 'gw-upstream', modelId: 'm-c' }], strategy: 'failover' },
@@ -175,7 +183,7 @@ SVC.writeAutoRouteConfig({
   ],
 })
 eq(pi.readPiModels().providers.router.models.map((m) => m.id), ['pro', 'flash'], 'pi：映射名与顺序随网关映射行自动同步')
-SVC.writeAutoRouteConfig({
+writeConfig({
   mappings: [
     { alias: 'flash', models: [{ provider: 'gw-upstream', modelId: 'm-a' }], strategy: 'first' },
     { alias: 'pro', models: [{ provider: 'gw-upstream', modelId: 'm-c' }], strategy: 'failover' },
@@ -185,17 +193,20 @@ eq(pi.readPiModels().providers.router.models.map((m) => m.id), ['flash', 'pro'],
 
 // ==================== 3. 端口 / 网关 key 变化也同步 ====================
 console.log('3. 端口 / key 变化自动同步')
-SVC.writeAutoRouteConfig({ port: 18999 })
+writeConfig({ port: 18999 })
 eq(pi.readPiModels().providers.router.baseUrl, 'http://127.0.0.1:18999', 'pi：端口改动写入托管 agent')
-SVC.writeAutoRouteConfig({ key: 'sk-ccr-rotated' })
+writeConfig({ key: 'sk-ccr-rotated' })
 eq(pi.readPiModels().providers.router.apiKey, 'sk-ccr-rotated', 'pi：网关 Key 改动写入托管 agent')
 
 // rewriteModel / enabled 不属于同步范围：改它们不重写 agent
 console.log('3b. rewriteModel / enabled 不触发同步')
 const piFile = path.join(tmp, '.pi', 'agent', 'models.json')
 const piMtimeBefore = fs.statSync(piFile).mtimeMs
+ok(SVC.flushAutoRouteSync().synced === 0, 'pi：无待执行同步时 flush 返回 0')
 SVC.writeAutoRouteConfig({ rewriteModel: false })
 SVC.writeAutoRouteConfig({ enabled: false })
+const noopFlush = SVC.flushAutoRouteSync()
+eq(noopFlush, { synced: 0, failed: [] }, 'pi：rewriteModel / enabled 不排队同步 → flush 返回零值')
 ok(fs.statSync(piFile).mtimeMs === piMtimeBefore, 'pi：rewriteModel / enabled 改动不重写 agent 文件')
 SVC.writeAutoRouteConfig({ enabled: true })
 
@@ -204,7 +215,7 @@ console.log('4. 取消接管后不再同步')
 SVC.releaseAutoRouteTakeover('opencode')
 ok(!gatewayConfig().takeover.opencode, 'opencode：记录已删除')
 const opencodeRouterBefore = JSON.stringify(opencode.readOpencodeConfig().provider.router)
-SVC.writeAutoRouteConfig({ port: 19111 })
+writeConfig({ port: 19111 })
 eq(JSON.parse(opencodeRouterBefore).options.baseURL === opencode.readOpencodeConfig().provider.router.options.baseURL, true, 'opencode：已取消接管 → 网关改动不再写它')
 eq(pi.readPiModels().providers.router.baseUrl, 'http://127.0.0.1:19111', 'pi：仍在托管 → 继续同步')
 
@@ -218,7 +229,7 @@ const piReleased = SVC.getAutoRouteTakeover('pi')
 ok(piReleased.app.released === true, 'pi：改 baseUrl → released')
 ok(!piReleased.app.managed, 'pi：released 时 managed 为 false')
 ok(!gatewayConfig().takeover.pi, 'pi：记录被删除')
-SVC.writeAutoRouteConfig({ port: 19222 })
+writeConfig({ port: 19222 })
 eq(pi.readPiModels().providers.router.baseUrl, 'http://127.0.0.1:1', 'pi：解除后网关改动不再写它')
 
 // opencode：删掉 router 条目
@@ -266,7 +277,7 @@ const mmDoc = minimax.readMinimaxConfig()
 mmDoc.custom_provider[minimaxKey].enabled = false
 minimax.writeMinimaxConfig(mmDoc)
 ok(SVC.getAutoRouteTakeover('minimax').app.managed === true, 'minimax：停用 router 供应商 → 仍托管')
-SVC.writeAutoRouteConfig({ port: 19333 })
+writeConfig({ port: 19333 })
 const mmAfter = minimax.getMinimaxProviderList().find((p) => p.id === minimaxKey)
 ok(mmAfter.enabled === false, 'minimax：自动同步后停用开关保持原样')
 
@@ -291,7 +302,7 @@ if (readonlyBlocked) {
     }
   })()
   if (!writable) {
-    SVC.writeAutoRouteConfig({ port: 19444 })
+    writeConfig({ port: 19444 })
     const errState = gatewayConfig().takeover.pi
     ok(errState && errState.state === 'error', 'pi：写文件失败 → 记录 state:error')
     ok(!!errState.error, 'pi：error 里带失败原因')
@@ -318,17 +329,71 @@ console.log('9. 清空映射的中间状态不打成 error')
 // 重新下发以保证 pi 处于托管
 SVC.dispatchAutoRoute([{ app: 'pi' }])
 const okBeforeEmpty = gatewayConfig().takeover.pi.state
-SVC.writeAutoRouteConfig({ mode: 'mapping', mappings: [] })
+writeConfig({ mode: 'mapping', mappings: [] })
 const stillOk = gatewayConfig().takeover.pi.state
 ok(okBeforeEmpty === 'ok' && stillOk === 'ok', 'pi：网关暂时没有可用映射 → 托管记录保持 ok（不当成同步失败）')
-SVC.writeAutoRouteConfig({
+writeConfig({
   mode: 'direct',
   mappings: [],
   selection: [{ provider: 'gw-upstream', modelId: 'm-a' }],
 })
 
-// ==================== 10. 旧配置缺 takeover 字段 ====================
-console.log('10. 旧配置兼容')
+// ==================== 10. 自动同步的 250ms 尾随合并 ====================
+console.log('10. 自动同步合并（debounce）')
+// 先让网关回到有托管、可同步的状态
+writeCommonProviders([makeProvider(['m-a', 'm-b', 'm-c'])])
+writeConfig({ mode: 'direct', mappings: [], key: 'sk-ccr-testkey', selection: [{ provider: 'gw-upstream', modelId: 'm-a' }] })
+const managedBeforeDebounce = Object.values(gatewayConfig().takeover).filter((r) => r.state === 'ok').length
+const piAtBefore = gatewayConfig().takeover.pi.at
+ok(managedBeforeDebounce >= 1, `当前有 ${managedBeforeDebounce} 个托管中的 agent`)
+
+// 连续 3 次改同一份配置（模拟输入框每按键落库），不手动 flush
+for (const alias of ['p', 'px', 'prox']) {
+  SVC.writeAutoRouteConfig({
+    mode: 'mapping',
+    mappings: [{ alias, models: [{ provider: 'gw-upstream', modelId: 'm-c' }], strategy: 'first' }],
+  })
+}
+// 写配置立即落库、返回值语义不变
+eq(gatewayConfig().mappings[0].alias, 'prox', '连续写：最后一次配置已立即落库')
+// 排队中的同步还没执行：agent 侧仍是旧内容
+eq(pi.readPiModels().providers.router.models.map((m) => m.id), ['m-a'], '连续写 3 次后 agent 仍是旧内容（同步已排队）')
+// 待执行时 flush 的 synced 应等于托管中的 agent 数
+const flushed = SVC.flushAutoRouteSync()
+eq(flushed.synced, managedBeforeDebounce, 'flush 返回的 synced = 托管中的 agent 数')
+eq(flushed.failed, [], 'flush 没有失败项')
+// 只重建一次：所有托管 app 的 at 都刷新，且 agent 用的是最后一份配置
+eq(pi.readPiModels().providers.router.models.map((m) => m.id), ['prox'], 'flush 后 agent 用最后一次配置（不是中间态 p / px）')
+ok(gatewayConfig().takeover.pi.at > piAtBefore, 'flush 刷新了托管记录时间戳')
+eq(SVC.flushAutoRouteSync(), { synced: 0, failed: [] }, '队列已清空后再次 flush 返回零值')
+
+// 「只重建一次」的证明：用 dispatch 内部的重建次数计数器（不依赖时钟，稳定可断言）
+const runsBefore = dispatch.getAutoRouteSyncRuns()
+for (const alias of ['a', 'ab', 'abc', 'abcd']) {
+  SVC.writeAutoRouteConfig({
+    mode: 'mapping',
+    mappings: [{ alias, models: [{ provider: 'gw-upstream', modelId: 'm-c' }], strategy: 'first' }],
+  })
+}
+eq(dispatch.getAutoRouteSyncRuns(), runsBefore, '4 次连写期间没有发生重建')
+const once = SVC.flushAutoRouteSync()
+eq(dispatch.getAutoRouteSyncRuns() - runsBefore, 1, '4 次连写后 flush 只触发一次重建')
+eq(once.synced, managedBeforeDebounce, '一次重建覆盖全部托管 agent')
+eq(pi.readPiModels().providers.router.models.map((m) => m.id), ['abcd'], '合并后 agent 与最后一次配置一致')
+
+// 手动下发前会先 flush：排队中的同步不会在下发之后用旧配置覆盖 agent
+console.log('10b. 下发前先 flush 排队中的同步')
+SVC.writeAutoRouteConfig({
+  mode: 'mapping',
+  mappings: [{ alias: 'queued', models: [{ provider: 'gw-upstream', modelId: 'm-a' }], strategy: 'first' }],
+})
+ok(pi.readPiModels().providers.router.models.map((m) => m.id).join() !== 'queued', '下发前 agent 仍是被排队前的状态')
+const dispatchAfterQueue = SVC.dispatchAutoRoute([{ app: 'pi' }])
+ok(dispatchAfterQueue.every((r) => r.ok), 'pi：有排队同步时手动下发成功')
+eq(pi.readPiModels().providers.router.models.map((m) => m.id), ['queued'], 'pi：下发用的是当前配置（排队内容已先行落地）')
+
+// ==================== 11. 旧配置缺 takeover 字段 ====================
+console.log('11. 旧配置兼容')
 putDoc({ _id: CONFIG_DOC_ID, data: { enabled: true, port: 17877, key: 'sk-x', mode: 'direct', selection: [], mappings: [], mappingSeeded: true } })
 const legacyRead = autoroute.readAutoRouteConfig()
 eq(legacyRead.takeover, {}, '旧配置缺 takeover → 视为空表')
@@ -336,5 +401,20 @@ const legacyTakeover = SVC.getAutoRouteTakeover()
 eq(legacyTakeover.apps, {}, '没有记录时清单为空')
 ok(legacyTakeover.enabled === false, '没有记录时 enabled=false')
 
-console.log(`\n通过 ${passed}/${passed + failed}`)
-process.exit(failed === 0 ? 0 : 1)
+// ==================== 12. 结尾不留挂起的定时器 ====================
+// 写一次配置会排一个 250ms 的合并定时器：这里等到窗口过去，验证它自己执行完并清空队列，
+// npm test 因此不会因为待执行的合并而拖延（定时器本身也 unref 过）。
+console.log('12. 合并窗口自然执行后队列为空')
+SVC.writeAutoRouteConfig({
+  mode: 'direct',
+  mappings: [],
+  selection: [{ provider: 'gw-upstream', modelId: 'm-a' }],
+})
+const waitWindow = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+waitWindow(400).then(() => {
+  eq(SVC.flushAutoRouteSync(), { synced: 0, failed: [] }, '合并窗口执行完后队列为空（没有挂起的定时器）')
+  console.log(`\n通过 ${passed}/${passed + failed}`)
+  process.exit(failed === 0 ? 0 : 1)
+})
+
+
