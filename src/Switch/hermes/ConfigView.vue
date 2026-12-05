@@ -19,7 +19,7 @@ import GatewayTakeoverTag from "../../components/GatewayTakeoverTag.vue";
 import { useFirstProviderExpand } from "../../composables/useFirstProviderExpand";
 import { findModelPreset, getPresetValues } from "../../utils/modelPresets";
 import { useGatewayTakeover } from "../../composables/useGatewayTakeover";
-import { modelBrandById } from "../../utils/modelBrands";
+import { modelBrandFor } from "../../utils/modelBrands";
 import BrandMark from "../../components/BrandMark.vue";
 import ModelLabel from "../../components/ModelLabel.vue";
 import "./styles/ConfigView.css";
@@ -307,7 +307,7 @@ onMounted(refresh);
                     </div>
                     <div class="hermes-model-tags">
                       <span v-for="m in p.models" :key="m.modelId" class="hermes-model-tag">
-                        <BrandMark :brand="modelBrandById(m.modelId)" :name="m.modelId" :size="12" class="hermes-model-mark" />
+                        <BrandMark :brand="modelBrandFor(m.modelId, p)" :name="m.modelId" :size="12" class="hermes-model-mark" />
                         <ModelLabel :model="m" id-field="modelId" preset-fallback variant="tag" />
                         <span v-if="m.contextLength" class="hermes-model-tag-sub">{{ formatNumber(m.contextLength) }}</span>
                         <Tag v-if="isDefaultModel(p, m)" size="small" theme="success" variant="light">{{ t("common.default") }}</Tag>

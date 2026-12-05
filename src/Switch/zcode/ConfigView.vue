@@ -20,7 +20,7 @@ import { useFirstProviderExpand } from "../../composables/useFirstProviderExpand
 import { useModelPresetAutofill } from "../../composables/useModelPresetAutofill";
 import { filterModelOption, toModelAutoCompleteOptions } from "../../utils/modelOptions";
 import { useGatewayTakeover } from "../../composables/useGatewayTakeover";
-import { modelBrandById } from "../../utils/modelBrands";
+import { modelBrandFor } from "../../utils/modelBrands";
 import BrandMark from "../../components/BrandMark.vue";
 import ModelLabel from "../../components/ModelLabel.vue";
 import "./styles/ConfigView.css";
@@ -444,7 +444,7 @@ onMounted(refresh);
                     </div>
                     <div class="zcode-model-tags">
                       <span v-for="m in p.models" :key="m.modelId" class="zcode-model-tag" :class="{ 'zcode-model-tag--disabled': !m.enabled }">
-                        <BrandMark :brand="modelBrandById(m.modelId)" :name="m.name || m.modelId" :size="12" class="zcode-model-mark" />
+                        <BrandMark :brand="modelBrandFor(m.modelId, p)" :name="m.name || m.modelId" :size="12" class="zcode-model-mark" />
                         <ModelLabel :model="m" id-field="modelId" preset-fallback variant="tag" />
                         <span v-if="m.contextWindow" class="zcode-model-tag-sub">{{ formatNumber(m.contextWindow) }}</span>
                         <span v-if="m.reasoningLevels.length" class="zcode-model-tag-sub">{{ t("zcode.config.reasoningCount", { count: m.reasoningLevels.length }) }}</span>
