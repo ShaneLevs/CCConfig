@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "source": {"name":"models.dev","url":"https://models.dev","catalogFetchedAt":"2026-12-04T09:51:06.247Z"},
+  "source": {"name":"models.dev","url":"https://models.dev","catalogFetchedAt":"2026-12-05T08:59:43.241Z"},
   "currency": "USD",
   "priceUnit": "per 1M tokens",
   "scope": {"types":["chat"],"totalModels":623,"presetModels":676},
